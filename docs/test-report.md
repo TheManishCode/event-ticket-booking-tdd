@@ -52,6 +52,13 @@ used, the URL carrying the search and the filters, and the pause in typing befor
 a search fires. `theme.test.ts` fails the build if a component asks for a colour
 that the theme does not define, which is how a white-on-white button got caught.
 
+The frontend is two TypeScript projects, and `npm run build` (`tsc -b && vite
+build`) checks both. App source keeps `types: ["vite/client"]`, so a page cannot
+import a node built-in and ship it; `tsconfig.test.json` adds node types for the
+tests that legitimately read the filesystem, such as the theme check. This split
+exists because a test that used `node:fs` passed under Vitest, which does not
+typecheck, and failed the build that CI and the frontend image both run.
+
 `src/a11y.test.tsx` runs axe over the event card, the booking dialog and the
 empty events page, and includes one deliberately broken case so the suite proves
 the check can fail.
