@@ -76,3 +76,17 @@ describe('Events search', () => {
     expect(screen.getByText(/1 event/)).toBeInTheDocument()
   })
 })
+
+describe('the events page asks once', () => {
+  it('does not refetch in a loop after the first load', async () => {
+    listEvents.mockResolvedValue([event])
+    searchEvents.mockResolvedValue([event])
+    renderEvents()
+
+    await screen.findByText('Kata Live')
+    await new Promise((resolve) => setTimeout(resolve, 600))
+
+    expect(listEvents).toHaveBeenCalledTimes(1)
+    expect(searchEvents).not.toHaveBeenCalled()
+  })
+})

@@ -28,12 +28,11 @@ export function Events() {
   // the back button walks back through the searches a person actually made.
   const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.get('q') ?? ''
-  const filters: Filters = {
-    category: searchParams.get('category') ?? '',
-    venue: searchParams.get('venue') ?? '',
-    dateFrom: searchParams.get('dateFrom') ?? '',
-    maxPrice: searchParams.get('maxPrice') ?? '',
-  }
+  const category = searchParams.get('category') ?? ''
+  const venue = searchParams.get('venue') ?? ''
+  const dateFrom = searchParams.get('dateFrom') ?? ''
+  const maxPrice = searchParams.get('maxPrice') ?? ''
+  const filters: Filters = { category, venue, dateFrom, maxPrice }
   const [settledQuery, setSettledQuery] = useState(query)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -61,19 +60,22 @@ export function Events() {
     return () => clearTimeout(timer)
   }, [query])
 
+  // Depend on the four values, not on the object built from them: an object
+  // literal is a new identity every render, and an effect keyed on it refetches
+  // forever.
   const activeFilters = useMemo(
-    () => Object.entries(filters).filter(([, value]) => value !== ''),
-    [filters],
+    () => Object.entries({ category, venue, dateFrom, maxPrice }).filter(([, value]) => value !== ''),
+    [category, venue, dateFrom, maxPrice],
   )
 
   useEffect(() => {
     let cancelled = false
     const params: Record<string, string> = {}
     if (settledQuery.trim()) params.name = settledQuery.trim()
-    if (filters.category) params.category = filters.category
-    if (filters.venue) params.venue = filters.venue
-    if (filters.dateFrom) params.date_from = new Date(filters.dateFrom).toISOString()
-    if (filters.maxPrice) params.max_price = filters.maxPrice
+    if (category) params.category = category
+    if (venue) params.venue = venue
+    if (dateFrom) params.date_from = new Date(dateFrom).toISOString()
+    if (maxPrice) params.max_price = maxPrice
 
     setLoading(true)
     setError(null)
@@ -85,7 +87,7 @@ export function Events() {
     return () => {
       cancelled = true
     }
-  }, [settledQuery, filters, reloadKey])
+  }, [settledQuery, category, venue, dateFrom, maxPrice, reloadKey])
 
   async function book(tickets: number) {
     if (!selected) return
