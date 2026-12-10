@@ -41,6 +41,10 @@ Entries are in the order I hit them.
 | 30 | The container command ran migrations but never the seed, so the documented demo logins failed on a fresh start. | Applied | The command now seeds after migrating, and a check asserts the container command contains it. |
 | 28 | The seeded demo accounts used `@kata.local`, which the API's own email validation rejects, so the documented logins could never sign in. Found by trying to sign in as the demo user against a live server, not by reading the code. | Applied | The addresses moved to `kata.dev` and a test now registers and signs in as every account the README documents, so the demo path cannot rot again. |
 
+| 31 | `pip-audit` failed the build on 26 advisories in pyjwt 2.10.1 and starlette 0.41.3. | Applied | Both raised (PyJWT 2.15.1, FastAPI 0.162.5 with starlette 1.7.0), and the whole suite re-run afterwards because a JWT bump is exactly what can break algorithm pinning. The 24 security tests, including the forged-algorithm and refresh-token-confusion cases, still pass. |
+| 32 | The remaining audit finding is dnspython, whose advisories name 2.9.0 and 2.9.2 as fixes and no such release exists on PyPI. | Partly applied | The two advisories are ignored by ID in CI with the reason written beside them, not by disabling the step. It arrives through email-validator's optional deliverability check; the API validates syntax only and never does DNS lookups for sign-in, so the affected paths are unreachable. Risk if that changes: a dependency-upgrade path could reintroduce reachability, which is why the flags are ID-specific and a test fails if a narrowing appears without a stated reason. |
+| 33 | The frontend CI step ran `npm test` against a package.json with no `test` script, so the job failed before running a single test. | Applied | The script is wired to `vitest run`, and a check now asserts that the script CI calls exists. The suite was green locally the whole time, which is exactly why nobody noticed. |
+
 ## What would matter in production, and what is only interesting
 
 The deferred rows split cleanly. If this ever ran for real users, these are the

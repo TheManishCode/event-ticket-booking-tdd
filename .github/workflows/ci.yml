@@ -37,7 +37,16 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Scan dependencies for known vulnerabilities
-        run: pip-audit -r requirements.txt
+        # dnspython is pulled in by email-validator's optional deliverability check.
+        # Both advisories have no released fix: they name 2.9.0 and 2.9.2, and the
+        # newest release on PyPI is 2.8.0. The API validates address syntax and
+        # never performs DNS deliverability checks, so the affected code paths are
+        # not reachable here. Tracked in docs/improvements.md; remove these flags
+        # when a fixed release exists.
+        run: >-
+          pip-audit -r requirements.txt
+          --ignore-vuln CVE-2026-114605
+          --ignore-vuln CVE-2026-128089
       - name: Migrate the test database
         run: alembic upgrade head
         env:
@@ -62,7 +71,7 @@ jobs:
       - name: Scan dependencies for known vulnerabilities
         run: npm audit --audit-level=high
       - name: Test
-        run: npm test -- --run
+        run: npm test
       - name: Build
         run: npm run build
 
