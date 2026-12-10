@@ -20,7 +20,10 @@ TOKEN_TYPE_ACCESS = "access"
 TOKEN_TYPE_REFRESH = "refresh"
 REQUIRED_CLAIMS = ["exp", "iat", "sub", "type"]
 
-_hasher = PasswordHasher()
+# RFC 9106 second recommended option: Argon2id, t=3, p=4 lanes, m=64 MiB,
+# 16-byte salt and a 32-byte tag. Pinned here so a library default change cannot
+# quietly weaken the hash.
+_hasher = PasswordHasher(time_cost=3, memory_cost=64 * 1024, parallelism=4, hash_len=32, salt_len=16)
 _bearer = HTTPBearer(auto_error=False)
 
 

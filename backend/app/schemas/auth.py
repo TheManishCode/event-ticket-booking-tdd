@@ -4,10 +4,15 @@ import uuid
 
 from pydantic import BaseModel, EmailStr, Field
 
+# NIST SP 800-63B-4: fifteen characters for a single-factor password, and no
+# composition rules beyond that length.
+MINIMUM_PASSWORD_LENGTH = 15
+MAXIMUM_PASSWORD_LENGTH = 128
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH)
 
 
 class LoginRequest(BaseModel):
