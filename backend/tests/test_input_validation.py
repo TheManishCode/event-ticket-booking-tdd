@@ -22,7 +22,7 @@ def _payload(**overrides) -> dict:
     return body
 
 
-@pytest.mark.parametrize("field", ["event_code", "name", "venue"])
+@pytest.mark.parametrize("field", ["event_code", "name"])
 def test_a_field_of_only_spaces_is_required(client: TestClient, admin_headers, field: str) -> None:
     refused = client.post("/api/events", json=_payload(**{field: "   "}), headers=admin_headers)
 
@@ -30,6 +30,16 @@ def test_a_field_of_only_spaces_is_required(client: TestClient, admin_headers, f
     error = refused.json()["error"]
     assert error["code"] == "VALIDATION_ERROR"
     assert error["details"]["fields"][field] == "This is required."
+
+
+def test_a_venue_of_only_spaces_is_no_venue_at_all(client: TestClient, admin_headers) -> None:
+    refused = client.post("/api/events", json=_payload(venue="   "), headers=admin_headers)
+
+    assert refused.status_code == 422
+    assert (
+        refused.json()["error"]["details"]["fields"]["venue"]
+        == "An event in person needs a venue."
+    )
 
 
 def test_text_is_trimmed_before_it_is_stored(client: TestClient, admin_headers) -> None:

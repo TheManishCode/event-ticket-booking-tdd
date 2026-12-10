@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.models.event import Event
 from app.repositories import booking_repository, event_repository
-from app.schemas.event import AddSeatsRequest, EventCreate, EventUpdate
+from app.schemas.event import AddSeatsRequest, EventCreate, EventUpdate, PlaceError, check_place
 from app.services import hold_service
 
 
@@ -17,12 +17,28 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _place_or_refuse(fmt: str, venue: str | None, join_url: str | None) -> None:
+    """Refuse a place that does not match the format, naming the field."""
+    try:
+        check_place(fmt, venue, join_url)
+    except PlaceError as exc:
+        raise AppError(
+            "VALIDATION_ERROR",
+            "Check the highlighted field and try again.",
+            422,
+            details={"fields": {exc.field: str(exc)}},
+        ) from None
+
+
 def create(session: Session, payload: EventCreate, *, created_by: uuid.UUID) -> Event:
+    _place_or_refuse(payload.format, payload.venue, payload.join_url)
     event = event_repository.create(
         session,
         event_code=payload.event_code,
         name=payload.name.strip(),
         venue=payload.venue.strip(),
+        format=payload.format,
+        join_url=payload.join_url,
         timezone=payload.timezone,
         category=payload.category,
         starts_at=payload.starts_at,
@@ -55,6 +71,12 @@ def get_or_404(session: Session, event_id: uuid.UUID) -> Event:
 def update(session: Session, event_id: uuid.UUID, payload: EventUpdate) -> Event:
     event = get_or_404(session, event_id)
     changes = payload.model_dump(exclude_unset=True)
+    # What the event will be once this change lands, not what the payload alone says.
+    _place_or_refuse(
+        changes.get("format") or event.format,
+        changes.get("venue", event.venue),
+        changes.get("join_url", event.join_url),
+    )
     if "event_code" in changes and changes["event_code"]:
         changes["event_code"] = event_repository.normalise_code(changes["event_code"])
     for field, value in changes.items():

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base
 
 CATEGORIES = ("concert", "conference", "sports", "theatre", "other")
+FORMATS = ("in_person", "online")
 
 
 class Event(Base):
@@ -23,12 +24,21 @@ class Event(Base):
             "category in ('concert','conference','sports','theatre','other')",
             name="ck_events_category_known",
         ),
+        CheckConstraint(
+            "format in ('in_person','online')", name="ck_events_format_known"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     event_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     venue: Mapped[str] = mapped_column(String(200), nullable=False)
+    # An event is either somewhere or somewhere online, and the first time one is
+    # online a venue-only schema would have to be given a fake address.
+    format: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="in_person"
+    )
+    join_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     # A venue name is not a time zone. Every public time is shown in the event's
     # own zone, so the zone is data on the event rather than a guess from the
     # venue string or a constant in the frontend.

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator
 
 Category = Literal["concert", "conference", "sports", "theatre", "other"]
+Format = Literal["in_person", "online"]
 
 DEFAULT_TIMEZONE = "Asia/Kolkata"
 
@@ -44,10 +45,37 @@ def _known_zone(value: str | None) -> str | None:
     return name
 
 
+class PlaceError(ValueError):
+    """A place that does not match the format, naming the field that is wrong."""
+
+    def __init__(self, field: str, message: str):
+        self.field = field
+        super().__init__(message)
+
+
+def check_place(fmt: str, venue: str | None, join_url: str | None) -> None:
+    """Where an event is depends on what kind of event it is.
+
+    An event in person needs a place, because "where" is the question a customer
+    asks first. An online event needs a link, because a venue name would be a
+    fiction. A link on an event in person is refused rather than ignored: it is a
+    sign the form and the event disagree.
+    """
+    if fmt == "in_person":
+        if not venue:
+            raise PlaceError("venue", "An event in person needs a venue.")
+        if join_url:
+            raise PlaceError("join_url", "A joining link is only for an online event.")
+    elif not join_url:
+        raise PlaceError("join_url", "An online event needs a joining link.")
+
+
 class EventCreate(BaseModel):
     event_code: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=200)
-    venue: str = Field(min_length=1, max_length=200)
+    venue: str = Field(default="", max_length=200)
+    format: Format = "in_person"
+    join_url: str | None = Field(default=None, max_length=2048)
     timezone: str = Field(default=DEFAULT_TIMEZONE, max_length=64)
     category: Category
     starts_at: datetime
@@ -62,7 +90,9 @@ class EventCreate(BaseModel):
 class EventUpdate(BaseModel):
     event_code: str | None = Field(default=None, min_length=1, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    venue: str | None = Field(default=None, min_length=1, max_length=200)
+    venue: str | None = Field(default=None, max_length=200)
+    format: Format | None = None
+    join_url: str | None = Field(default=None, max_length=2048)
     timezone: str | None = Field(default=None, max_length=64)
     category: Category | None = None
     starts_at: datetime | None = None
@@ -83,6 +113,8 @@ class EventResponse(BaseModel):
     event_code: str
     name: str
     venue: str
+    format: str
+    join_url: str | None = None
     timezone: str
     category: str
     starts_at: datetime

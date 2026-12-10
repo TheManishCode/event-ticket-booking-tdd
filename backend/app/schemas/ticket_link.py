@@ -15,6 +15,8 @@ class TicketViewResponse(BaseModel):
     booking_id: uuid.UUID
     event_name: str
     venue: str
+    format: str
+    join_url: str | None = None
     timezone: str
     starts_at: datetime
     tickets: int

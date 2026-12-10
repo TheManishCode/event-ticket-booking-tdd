@@ -34,6 +34,8 @@ def _response(view: ticket_link_service.TicketView) -> TicketViewResponse:
         booking_id=view.booking_id,
         event_name=view.event_name,
         venue=view.venue,
+        format=view.format,
+        join_url=view.join_url,
         timezone=view.timezone,
         starts_at=view.starts_at,
         tickets=view.tickets,

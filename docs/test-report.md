@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-242 passed
+252 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-242 tests. What they cover, by file:
+252 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -40,7 +40,9 @@ All checks passed!
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
 | `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
 | `test_login_throttle.py` | 5 | eleven wrong passwords do not lock the account, the correct password still signs in after forty failures from one address, a correct password is never reported as incorrect, a refusal names the wait and the header carries the same number, and the account itself is never the key a refusal is built from |
-| `test_input_validation.py` | 8 | a field of only spaces is required, text is stored trimmed, a start time in the past is refused on create and on update, a blank search filter is not a filter, and an email pasted with spaces still signs in |
+| `test_event_format.py` | 6 | an event is in person unless it says otherwise, an online event needs no venue and keeps its link, each of the three place rules refuses by field name, and an event cannot be turned online without a link |
+| `test_retime_command.py` | 4 | the one-off retime moves a demo event to its evening slot with its seats untouched, changes nothing on a second run, rolls a stale date forward, and never touches an event that is not one of the six |
+| `test_input_validation.py` | 9 | a field of only spaces is required, text is stored trimmed, a start time in the past is refused on create and on update, a blank search filter is not a filter, and an email pasted with spaces still signs in |
 | `test_validation_errors.py` | 3 | a rejected payload uses the same envelope as every other error, names each bad field in plain words, says when a field is required, and its message agrees with how many fields are wrong |
 | `test_event_timezone.py` | 4 | an event without a zone gets India's, an event keeps the zone it names, an unknown zone is refused by name, and the zone can be changed on an existing event |
 | `test_admin_actions.py` | 12 | a customer cannot cancel after the start, an administrator can and the seat returns, the action names the administrator and records whether the event had started, a customer calling the admin endpoint is refused, a second cancel returns the seats once, a broken count is repaired and logged, a consistent event needs no repair, a repair refuses when the rows contradict each other with a message that says which direction and by how much, the booking list answers what happened to each booking, a customer cancel is not attributed to an administrator, and the list is admin-only |
