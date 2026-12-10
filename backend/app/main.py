@@ -5,12 +5,13 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
-from app.core.errors import AppError, app_error_handler
+from app.core.errors import AppError, app_error_handler, validation_error_handler
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import HoldReaper
@@ -125,6 +126,10 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
     )
     app.add_exception_handler(AppError, app_error_handler)
+    # A bad payload is a failure like any other: same envelope, and each field
+    # named, so a form can point at the field instead of saying "something went
+    # wrong".
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):
