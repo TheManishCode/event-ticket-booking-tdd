@@ -46,6 +46,10 @@ class Booking(Base):
         Uuid, ForeignKey("holds.id", ondelete="SET NULL"), nullable=True
     )
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # What the gateway called the charge that paid for this booking. Empty while
+    # no provider is configured, which is the honest record of a ticket that was
+    # sold without money moving; a refund needs this to name what it is refunding.
+    payment_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     booked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
