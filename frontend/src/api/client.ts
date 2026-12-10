@@ -96,6 +96,11 @@ export const api = {
     request<import('./types').Booking>(`/api/bookings/${bookingId}/cancel`, { method: 'POST' }),
   createEvent: (payload: Record<string, unknown>) =>
     request<import('./types').Event>('/api/events', { method: 'POST', body: JSON.stringify(payload) }),
+  updateEvent: (eventId: string, payload: Record<string, unknown>) =>
+    request<import('./types').Event>(`/api/events/${eventId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   addSeats: (eventId: string, seats: number) =>
     request<import('./types').Event>(`/api/events/${eventId}/add-seats`, {
       method: 'POST',

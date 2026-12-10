@@ -12,9 +12,32 @@ const emptyForm = {
   seats_total: '100',
 }
 
+type FormState = typeof emptyForm
+
+/** datetime-local wants `YYYY-MM-DDTHH:mm` in the browser's own zone. */
+function toLocalInput(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const offset = date.getTimezoneOffset() * 60_000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
+}
+
+function formFromEvent(event: Event): FormState {
+  return {
+    event_code: event.event_code,
+    name: event.name,
+    venue: event.venue,
+    category: event.category,
+    starts_at: toLocalInput(event.starts_at),
+    ticket_price: String(event.ticket_price),
+    seats_total: String(event.seats_total),
+  }
+}
+
 export function Admin() {
   const [events, setEvents] = useState<Event[]>([])
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useState<FormState>(emptyForm)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -26,22 +49,40 @@ export function Admin() {
     void load().catch((err: Error) => setError(err.message))
   }, [])
 
-  async function create(event: React.FormEvent) {
+  function startEditing(event: Event) {
+    setEditingId(event.id)
+    setForm(formFromEvent(event))
+    setNotice(null)
+    setError(null)
+  }
+
+  function stopEditing() {
+    setEditingId(null)
+    setForm(emptyForm)
+  }
+
+  async function submit(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
     setNotice(null)
+    const payload = {
+      ...form,
+      starts_at: new Date(form.starts_at).toISOString(),
+      ticket_price: form.ticket_price,
+      seats_total: Number(form.seats_total),
+    }
     try {
-      await api.createEvent({
-        ...form,
-        starts_at: new Date(form.starts_at).toISOString(),
-        ticket_price: form.ticket_price,
-        seats_total: Number(form.seats_total),
-      })
-      setNotice(`Created ${form.name}.`)
-      setForm(emptyForm)
+      if (editingId) {
+        await api.updateEvent(editingId, payload)
+        setNotice(`Saved ${form.name}.`)
+      } else {
+        await api.createEvent(payload)
+        setNotice(`Created ${form.name}.`)
+      }
+      stopEditing()
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the event.')
+      setError(err instanceof Error ? err.message : 'Could not save the event.')
     }
   }
 
@@ -67,12 +108,15 @@ export function Admin() {
     <section className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Administration</h1>
-        <p className="text-sm text-slate-600">Create events, add seats, remove events without bookings.</p>
+        <p className="text-sm text-slate-600">Create, edit and delete events, and add seats.</p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
 
-      <form onSubmit={create} className="grid gap-3 rounded-card border border-slate-200 bg-white p-5 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid gap-3 rounded-card border border-slate-200 bg-white p-5 sm:grid-cols-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 sm:col-span-2">
+          {editingId ? 'Edit event' : 'New event'}
+        </h2>
         {(
           [
             ['event_code', 'Event code'],
@@ -114,8 +158,15 @@ export function Admin() {
             required
           />
         </label>
-        <div className="sm:col-span-2">
-          <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Create event</button>
+        <div className="flex gap-2 sm:col-span-2">
+          <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">
+            {editingId ? 'Save changes' : 'Create event'}
+          </button>
+          {editingId && (
+            <button type="button" onClick={stopEditing} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">
+              Cancel
+            </button>
+          )}
         </div>
       </form>
 
@@ -129,6 +180,7 @@ export function Admin() {
               </p>
             </div>
             <div className="flex gap-2">
+              <button type="button" onClick={() => startEditing(event)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Edit</button>
               <button type="button" onClick={() => addSeats(event.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Add 25 seats</button>
               <button type="button" onClick={() => remove(event.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">Delete</button>
             </div>

@@ -113,6 +113,10 @@ The full output is in [`docs/test-report.md`](docs/test-report.md).
 |---|---|
 | ![My bookings](docs/screenshots/04-my-bookings.png) | ![Admin](docs/screenshots/07-admin.png) |
 
+| Editing an event | After saving |
+|---|---|
+| ![Edit event](docs/screenshots/08-admin-edit.png) | ![Saved](docs/screenshots/09-admin-saved.png) |
+
 | Sign in | Search | Mobile |
 |---|---|---|
 | ![Sign in](docs/screenshots/02-sign-in.png) | ![Search](docs/screenshots/05-search.png) | ![Mobile](docs/screenshots/06-events-mobile.png) |
