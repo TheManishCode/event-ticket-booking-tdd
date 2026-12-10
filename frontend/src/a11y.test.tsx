@@ -1,0 +1,87 @@
+/**
+ * Accessibility as a gate, not a review habit.
+ *
+ * These are the screens a person actually meets, rendered in their awkward
+ * states as well as their good ones: a list with no results, a dialog, a ticket
+ * that has already been used.
+ */
+import { render } from '@testing-library/react'
+import { axe } from 'vitest-axe'
+import { expect, describe, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { Events } from './pages/Events'
+import { EventCard } from './components/EventCard'
+import { BookingDialog } from './components/BookingDialog'
+import type { Event } from './api/types'
+
+const event: Event = {
+  id: 'e1',
+  event_code: 'KATA-1',
+  name: 'Kata Live',
+  venue: 'Bengaluru',
+  category: 'concert',
+  starts_at: '2030-01-01T18:30:00+00:00',
+  ticket_price: '499.00',
+  seats_total: 10,
+  seats_available: 1,
+}
+
+const now = new Date('2026-12-10T12:00:00+00:00')
+
+vi.mock('./api/client', () => ({
+  api: {
+    listEvents: vi.fn(async () => []),
+    searchEvents: vi.fn(async () => []),
+    ask: vi.fn(),
+  },
+}))
+
+vi.mock('./auth/AuthContext', () => ({
+  useAuth: () => ({ user: null, signOut: vi.fn() }),
+}))
+
+describe('accessibility', () => {
+  it('the check itself catches a control with no accessible name', async () => {
+    // A gate nobody has seen fail is not a gate. This is the failing case.
+    const { container } = render(
+      <div>
+        <button type="button" />
+      </div>,
+    )
+
+    const results = await axe(container)
+
+    expect(results.violations.map((violation) => violation.id)).toContain('button-name')
+  })
+
+  it('the events page in its empty state has no violations', async () => {
+    const { container } = render(
+      <MemoryRouter>
+        <Events />
+      </MemoryRouter>,
+    )
+
+    await vi.waitFor(() => expect(container.textContent).toContain('No events match'))
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('event card has no violations', async () => {
+    const { container } = render(
+      <MemoryRouter>
+        <EventCard event={event} onBook={vi.fn()} now={now} />
+      </MemoryRouter>,
+    )
+
+    expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('the booking dialog has no violations', async () => {
+    const { container } = render(
+      <MemoryRouter>
+        <BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />
+      </MemoryRouter>,
+    )
+
+    expect(await axe(container)).toHaveNoViolations()
+  })
+})
