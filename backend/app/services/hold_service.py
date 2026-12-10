@@ -10,13 +10,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.booking import STATUS_CONFIRMED, Booking
 from app.models.event import Event
-from app.models.hold import STATUS_CONFIRMED as HOLD_CONFIRMED
 from app.models.hold import (
     STATUS_EXPIRED,
     STATUS_HELD,
@@ -120,18 +120,53 @@ def _owned_hold(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> 
 
 
 def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tuple[Hold, Booking]:
+    """Turn a hold into a booking, exactly once, whatever else is happening.
+
+    The transition is one conditional UPDATE on the hold row, the same shape the
+    seat decrement uses: `held` becomes `confirmed` only for the caller whose
+    statement actually flips it. A second confirm finds nothing to transition and
+    is refused, and because the row lock is held until commit, two confirmations
+    cannot both see `held`. Releasing uses the same guard, so a confirm and a
+    release racing each other produce one winner rather than a booking and a
+    returned seat.
+    """
     hold = _owned_hold(session, user_id=user_id, hold_id=hold_id)
     expire_due(session, event_id=hold.event_id)
+    session.commit()
     session.refresh(hold)
+
     if hold.status == STATUS_EXPIRED:
-        raise AppError("HOLD_EXPIRED", "That hold expired. Start again to reserve seats.", 409)
-    if hold.status != STATUS_HELD:
-        raise AppError("HOLD_NOT_PENDING", "That hold was already used.", 409)
+        raise AppError(
+            "HOLD_EXPIRED",
+            "That hold expired and the seats went back. Start again to reserve them.",
+            409,
+        )
+    if hold.status == STATUS_CONFIRMED:
+        raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409)
+    if hold.status == STATUS_RELEASED:
+        raise AppError("HOLD_RELEASED", "Those seats were released, so the hold is closed.", 409)
+
+    claimed = session.execute(
+        Hold.__table__.update()
+        .where(
+            Hold.__table__.c.id == hold.id,
+            Hold.__table__.c.status == STATUS_HELD,
+            Hold.__table__.c.expires_at > _now(),
+        )
+        .values(status=STATUS_CONFIRMED)
+        .returning(Hold.__table__.c.id)
+    ).scalar_one_or_none()
+    if claimed is None:
+        # Someone else moved the hold between the read above and this statement.
+        session.rollback()
+        raise AppError("HOLD_NOT_OPEN", "That hold is no longer open. Refresh to see where it stands.", 409)
 
     event = session.get(Event, hold.event_id)
     if event is None:
+        session.rollback()
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
     if _as_utc(event.starts_at) <= _now():
+        session.rollback()
         raise AppError("EVENT_PAST", "That event has already started.", 409)
 
     booking = Booking(
@@ -141,11 +176,20 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
         unit_price=hold.unit_price,
         total_price=hold.unit_price * hold.tickets,
         status=STATUS_CONFIRMED,
+        hold_id=hold.id,
     )
     session.add(booking)
-    session.flush()
-    hold.status = HOLD_CONFIRMED
-    hold.booking_id = booking.id
+    try:
+        session.flush()
+    except IntegrityError:
+        # The unique constraint on bookings.hold_id is the backstop: even if a
+        # code path is wrong later, one hold yields one booking.
+        session.rollback()
+        raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409) from None
+
+    session.execute(
+        Hold.__table__.update().where(Hold.__table__.c.id == hold.id).values(booking_id=booking.id)
+    )
     session.commit()
     session.refresh(booking)
     session.refresh(hold)
@@ -153,12 +197,31 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
 
 
 def release(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> Hold:
+    """Release a hold's seats, once, and never after it became a booking."""
     hold = _owned_hold(session, user_id=user_id, hold_id=hold_id)
-    if hold.status == STATUS_HELD:
-        hold.status = STATUS_RELEASED
-        event_repository.return_seats(session, hold.event_id, hold.tickets)
-        session.commit()
+    if hold.status == STATUS_RELEASED:
+        return hold
+    if hold.status == STATUS_CONFIRMED:
+        raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409)
+    if hold.status == STATUS_EXPIRED:
+        return hold
+
+    released = session.execute(
+        Hold.__table__.update()
+        .where(Hold.__table__.c.id == hold.id, Hold.__table__.c.status == STATUS_HELD)
+        .values(status=STATUS_RELEASED)
+        .returning(Hold.__table__.c.id)
+    ).scalar_one_or_none()
+    if released is None:
+        session.rollback()
         session.refresh(hold)
+        if hold.status == STATUS_CONFIRMED:
+            raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409)
+        return hold
+
+    event_repository.return_seats(session, hold.event_id, hold.tickets)
+    session.commit()
+    session.refresh(hold)
     return hold
 
 

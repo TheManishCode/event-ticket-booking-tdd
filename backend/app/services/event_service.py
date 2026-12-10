@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.models.event import Event
 from app.repositories import booking_repository, event_repository
 from app.schemas.event import AddSeatsRequest, EventCreate, EventUpdate
+from app.services import hold_service
 
 
 def _now() -> datetime:
@@ -32,7 +33,18 @@ def create(session: Session, payload: EventCreate, *, created_by: uuid.UUID) -> 
     return event
 
 
+def _reap(session: Session) -> None:
+    """Return the seats of every hold that has run out, before anyone reads a count.
+
+    A storefront that reports a seat as taken by a checkout that ended twenty
+    minutes ago is lying to the next customer, so every read reaps first. The
+    scheduled reaper is the backstop for a store nobody is looking at.
+    """
+    hold_service.reap_expired(session)
+
+
 def get_or_404(session: Session, event_id: uuid.UUID) -> Event:
+    _reap(session)
     event = event_repository.get(session, event_id)
     if event is None:
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
@@ -84,10 +96,12 @@ def add_seats(session: Session, event_id: uuid.UUID, payload: AddSeatsRequest) -
 
 
 def list_upcoming(session: Session) -> list[Event]:
+    _reap(session)
     return event_repository.list_upcoming(session, _now())
 
 
 def search(session: Session, **filters) -> list[Event]:
+    _reap(session)
     return event_repository.search(session, now=_now(), **filters)
 
 

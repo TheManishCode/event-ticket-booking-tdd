@@ -29,6 +29,10 @@ class Booking(Base):
         CheckConstraint("tickets >= 1", name="ck_bookings_tickets_positive"),
         CheckConstraint("status in ('confirmed','cancelled')", name="ck_bookings_status_known"),
         UniqueConstraint("user_id", "idempotency_key", name="uq_bookings_user_idempotency"),
+        # One hold, one booking, enforced by the database rather than by whichever
+        # code path happens to create it. A retried or double-clicked confirm
+        # cannot mint a second ticket for the same held seats.
+        UniqueConstraint("hold_id", name="uq_bookings_hold"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -38,6 +42,9 @@ class Booking(Base):
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     total_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=STATUS_CONFIRMED)
+    hold_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("holds.id", ondelete="SET NULL"), nullable=True
+    )
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     booked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
