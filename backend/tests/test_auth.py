@@ -15,14 +15,17 @@ def test_register_creates_a_user_with_the_default_role(client: TestClient) -> No
     assert "id" in body
 
 
-def test_register_rejects_an_email_that_is_already_taken(client: TestClient) -> None:
+def test_registering_an_existing_address_looks_like_registering_a_new_one(
+    client: TestClient,
+) -> None:
+    """The refusal that used to live here told anyone whether an address existed."""
     payload = {"email": "asha@example.com", "password": "correct horse battery"}
     client.post("/api/auth/register", json=payload)
 
     response = client.post("/api/auth/register", json=payload)
 
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "EMAIL_TAKEN"
+    assert response.status_code == 201
+    assert response.json()["email"] == "asha@example.com"
 
 
 def test_register_rejects_a_password_shorter_than_fifteen_characters(client: TestClient) -> None:

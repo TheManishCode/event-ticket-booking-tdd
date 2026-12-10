@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-252 passed
+257 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-252 tests. What they cover, by file:
+257 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -40,6 +40,7 @@ All checks passed!
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
 | `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
 | `test_login_throttle.py` | 5 | eleven wrong passwords do not lock the account, the correct password still signs in after forty failures from one address, a correct password is never reported as incorrect, a refusal names the wait and the header carries the same number, and the account itself is never the key a refusal is built from |
+| `test_registration_enumeration.py` | 6 | an existing address answers exactly as a new one does, the owner is told by mail and nobody else is, a new address gets no such message, an attempt never changes the existing password, the answer does not depend on the case of the address, and both paths do the same expensive work |
 | `test_event_format.py` | 6 | an event is in person unless it says otherwise, an online event needs no venue and keeps its link, each of the three place rules refuses by field name, and an event cannot be turned online without a link |
 | `test_retime_command.py` | 4 | the one-off retime moves a demo event to its evening slot with its seats untouched, changes nothing on a second run, rolls a stale date forward, and never touches an event that is not one of the six |
 | `test_input_validation.py` | 9 | a field of only spaces is required, text is stored trimmed, a start time in the past is refused on create and on update, a blank search filter is not a filter, and an email pasted with spaces still signs in |
