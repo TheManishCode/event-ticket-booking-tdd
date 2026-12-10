@@ -26,6 +26,7 @@ export function Events() {
   const { user } = useAuth()
   const [events, setEvents] = useState<Event[]>([])
   const [query, setQuery] = useState('')
+  const [settledQuery, setSettledQuery] = useState('')
   const [filters, setFilters] = useState<Filters>(EMPTY)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -33,6 +34,12 @@ export function Events() {
   const [reloadKey, setReloadKey] = useState(0)
   const [selected, setSelected] = useState<Event | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // One request per pause in typing, not one per keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledQuery(query), 250)
+    return () => clearTimeout(timer)
+  }, [query])
 
   const activeFilters = useMemo(
     () => Object.entries(filters).filter(([, value]) => value !== ''),
@@ -42,7 +49,7 @@ export function Events() {
   useEffect(() => {
     let cancelled = false
     const params: Record<string, string> = {}
-    if (query.trim()) params.name = query.trim()
+    if (settledQuery.trim()) params.name = settledQuery.trim()
     if (filters.category) params.category = filters.category
     if (filters.venue) params.venue = filters.venue
     if (filters.dateFrom) params.date_from = new Date(filters.dateFrom).toISOString()
@@ -58,7 +65,7 @@ export function Events() {
     return () => {
       cancelled = true
     }
-  }, [query, filters, reloadKey])
+  }, [settledQuery, filters, reloadKey])
 
   async function book(tickets: number) {
     if (!selected) return
