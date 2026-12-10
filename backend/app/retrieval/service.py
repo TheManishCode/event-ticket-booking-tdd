@@ -7,10 +7,11 @@ claims honest.
 
 import math
 import re
+import threading
 from collections import Counter
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.event import Event
@@ -123,6 +124,57 @@ def build_index(session: Session, *, extra_documents: list[tuple[str, str, str]]
     total = max(len(chunks), 1)
     idf = {term: math.log((total + 1) / (count + 1)) + 1.0 for term, count in document_frequency.items()}
     return Index(chunks=chunks, idf=idf)
+
+
+class _IndexCache:
+    """One index per unchanged catalogue, shared by every request in the process."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fingerprint: tuple | None = None
+        self._index: Index | None = None
+
+    def get(self, session: Session) -> Index:
+        fingerprint = _catalogue_fingerprint(session)
+        with self._lock:
+            if self._index is not None and self._fingerprint == fingerprint:
+                return self._index
+        index = build_index(session)
+        with self._lock:
+            self._fingerprint = fingerprint
+            self._index = index
+        return index
+
+    def clear(self) -> None:
+        with self._lock:
+            self._fingerprint = None
+            self._index = None
+
+
+def _catalogue_fingerprint(session: Session) -> tuple:
+    """What the index depends on: the rows, their edits, and the seats left.
+
+    Seats are in the fingerprint because a booking decrements them with a Core
+    update that does not touch `updated_at`, and an answer quoting yesterday's
+    seat count is the kind of wrong that looks confident.
+    """
+    row = session.execute(
+        select(
+            func.count(Event.id),
+            func.max(Event.created_at),
+            func.max(Event.updated_at),
+            func.coalesce(func.sum(Event.seats_available), 0),
+        )
+    ).one()
+    return (row[0], row[1], row[2], row[3], len(corpus.POLICIES))
+
+
+_index_cache = _IndexCache()
+
+
+def get_index(session: Session) -> Index:
+    """The cached index for this catalogue, building it only when it changed."""
+    return _index_cache.get(session)
 
 
 def _lexical_score(index: Index, chunk: _Chunk, query_terms: list[str]) -> float:

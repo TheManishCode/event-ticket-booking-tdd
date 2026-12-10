@@ -19,7 +19,7 @@ def ask(payload: AskRequest, session: Session = Depends(get_session)) -> AskResp
     answer is a quotation from them rather than anything about a person. Rate
     limiting it is recorded in docs/improvements.md.
     """
-    index = retrieval.build_index(session)
+    index = retrieval.get_index(session)
     result = retrieval.answer(index, payload.question)
     return AskResponse(
         answer=result.text,
