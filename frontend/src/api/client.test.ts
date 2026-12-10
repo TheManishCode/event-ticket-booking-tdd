@@ -45,6 +45,17 @@ describe('api client session handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('sends an event update as a PUT to that event', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { id: 'e1' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await api.updateEvent('e1', { name: 'Renamed' })
+
+    expect(fetchMock.mock.calls[0][0]).toContain('/api/events/e1')
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ name: 'Renamed' })
+  })
+
   it('reports the server message when no refresh is available', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(401, expired)))
 
