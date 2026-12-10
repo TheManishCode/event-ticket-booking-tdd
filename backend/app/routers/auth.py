@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
-from app.core.rate_limit import login_limiter
+from app.core.rate_limit import caller_address, login_limiter
 from app.core.security import (
     TOKEN_TYPE_REFRESH,
     create_access_token,
@@ -30,12 +30,8 @@ _THROTTLED = ("TOO_MANY_ATTEMPTS", "Too many attempts. Please wait a moment and 
 
 
 def _client_ip(request: Request) -> str:
-    """The calling address as the app sees it.
-
-    Forwarded headers are only trusted when a proxy is explicitly in front, so
-    this uses the socket peer and documents the choice in docs/improvements.md.
-    """
-    return request.client.host if request.client else "unknown"
+    """The calling address as the app sees it, through a trusted proxy if there is one."""
+    return caller_address(request)
 
 
 def _token_response(user: User) -> TokenResponse:

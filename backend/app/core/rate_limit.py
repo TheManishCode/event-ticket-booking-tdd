@@ -5,6 +5,7 @@ free. A deployment with more than one API process needs a shared store, which is
 recorded in docs/improvements.md rather than half-built here.
 """
 
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
@@ -79,14 +80,63 @@ public_limiter = SlidingWindowLimiter(
 )
 
 
+def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for chunk in get_settings().trusted_proxies.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(chunk, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def is_trusted_proxy(host: str) -> bool:
+    """Is this peer a proxy whose forwarded header we should believe?"""
+    try:
+        address = ipaddress.ip_address(host.strip())
+    except ValueError:
+        return False
+    return any(address.version == network.version and address in network for network in _trusted_networks())
+
+
+def caller_key(
+    peer: str,
+    forwarded_for: str | None,
+    *,
+    trusted: Callable[[str], bool] | None = None,
+) -> str:
+    """The address a request is metered against.
+
+    Behind a proxy every request shares one socket peer, so metering the peer
+    would put every visitor in a single bucket. When the peer is a trusted
+    proxy, the last hop of X-Forwarded-For is the address that proxy saw, and
+    it is the one to use: earlier hops are whatever the client chose to send,
+    so a forged value cannot move a caller into someone else's budget, and a
+    caller with no header at all simply keeps the peer's bucket.
+    """
+    decide = trusted or is_trusted_proxy
+    if not decide(peer):
+        return peer
+    hops = [hop.strip() for hop in (forwarded_for or "").split(",") if hop.strip()]
+    return hops[-1] if hops else peer
+
+
+def caller_address(request: Request) -> str:
+    """The caller address for a request, honouring a trusted proxy in front."""
+    peer = request.client.host if request.client else "unknown"
+    return caller_key(peer, request.headers.get("x-forwarded-for"))
+
+
 def public_rate_limit(request: Request) -> None:
     """Meter a public endpoint per caller address and per path.
 
     A dependency rather than middleware, so the routes that need no session say
     so at the route instead of in a global list that drifts.
     """
-    client = request.client.host if request.client else "unknown"
-    key = f"{request.url.path}:{client}"
+    key = f"{request.url.path}:{caller_address(request)}"
     wait = public_limiter.retry_after(key)
     if wait:
         raise AppError(

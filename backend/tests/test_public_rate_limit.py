@@ -107,3 +107,84 @@ def test_the_limit_is_counted_per_path_not_per_caller(
 
     # Spending the ask budget must not spend the redeem budget.
     assert client.get("/api/tickets/not-a-token").status_code == 400
+
+
+def test_the_caller_is_the_forwarded_client_when_a_trusted_proxy_is_in_front() -> None:
+    trusted = lambda host: True  # noqa: E731 - the peer is the proxy in this case
+    spoofed = "1.1.1.1, 203.0.113.9"
+
+    # The rightmost hop is the one the proxy appended, so a forged leftmost value
+    # cannot move a caller into someone else's budget.
+    assert rate_limit.caller_key("10.0.0.5", spoofed, trusted=trusted) == "203.0.113.9"
+    assert rate_limit.caller_key("10.0.0.5", "203.0.113.9", trusted=trusted) == "203.0.113.9"
+
+
+def test_the_header_is_ignored_when_the_peer_is_not_a_trusted_proxy() -> None:
+    untrusted = lambda host: False  # noqa: E731
+    assert rate_limit.caller_key("203.0.113.5", "198.51.100.7", trusted=untrusted) == "203.0.113.5"
+
+
+def test_a_missing_or_blank_header_falls_back_to_the_socket_address() -> None:
+    trusted = lambda host: True  # noqa: E731
+    assert rate_limit.caller_key("10.0.0.5", None, trusted=trusted) == "10.0.0.5"
+    assert rate_limit.caller_key("10.0.0.5", "   ", trusted=trusted) == "10.0.0.5"
+    assert rate_limit.caller_key("unknown", "", trusted=trusted) == "unknown"
+
+
+def test_private_networks_are_trusted_by_default_and_public_ones_are_not() -> None:
+    assert rate_limit.is_trusted_proxy("10.1.2.3") is True
+    assert rate_limit.is_trusted_proxy("172.18.0.4") is True
+    assert rate_limit.is_trusted_proxy("127.0.0.1") is True
+    assert rate_limit.is_trusted_proxy("203.0.113.5") is False
+    assert rate_limit.is_trusted_proxy("not-an-address") is False
+
+
+def test_two_callers_behind_one_proxy_get_their_own_budgets(
+    client: TestClient, clock, monkeypatch
+) -> None:
+    monkeypatch.setattr(rate_limit, "is_trusted_proxy", lambda host: True)
+
+    for _ in range(3):
+        assert (
+            client.post(
+                "/api/ask",
+                json={"question": "how long do you hold seats for?"},
+                headers={"X-Forwarded-For": "203.0.113.9"},
+            ).status_code
+            == 200
+        )
+
+    # The first caller is spent, the second is not: a shared bucket would refuse both.
+    assert (
+        client.post(
+            "/api/ask",
+            json={"question": "how long do you hold seats for?"},
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        ).status_code
+        == 429
+    )
+    assert (
+        client.post(
+            "/api/ask",
+            json={"question": "how long do you hold seats for?"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        ).status_code
+        == 200
+    )
+
+
+def test_redeeming_a_link_is_keyed_on_the_forwarded_client_too(
+    client: TestClient, clock, monkeypatch
+) -> None:
+    monkeypatch.setattr(rate_limit, "is_trusted_proxy", lambda host: True)
+
+    codes = [
+        client.get("/api/tickets/not-a-token", headers={"X-Forwarded-For": "203.0.113.9"}).status_code
+        for _ in range(4)
+    ]
+
+    assert codes == [400, 400, 400, 429]
+    assert (
+        client.get("/api/tickets/not-a-token", headers={"X-Forwarded-For": "203.0.113.10"}).status_code
+        == 400
+    )

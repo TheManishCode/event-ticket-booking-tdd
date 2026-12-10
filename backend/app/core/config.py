@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Public endpoints do work per call, so they are metered per caller address.
     public_rate_limit_requests: int = 30
     public_rate_limit_window_seconds: int = 60
+    # Addresses whose X-Forwarded-For header is believed: a proxy on the compose
+    # network, Render's edge, a local reverse proxy. A public peer is never
+    # trusted, so a header it sends cannot move it into another caller's budget.
+    trusted_proxies: str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
 
     @property
     def cors_origin_list(self) -> list[str]:
