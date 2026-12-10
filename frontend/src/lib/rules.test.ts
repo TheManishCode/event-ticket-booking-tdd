@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking, Event } from '../api/types'
-import { canBook, canCancel, clampTickets } from './rules'
+import { canBook, canCancel, clampTickets, formatDateTime } from './rules'
 
 const event = (overrides: Partial<Event> = {}): Event => ({
   id: 'e1',
@@ -67,5 +67,17 @@ describe('clampTickets', () => {
     expect(clampTickets(9, 5)).toBe(5)
     expect(clampTickets(3, 5)).toBe(3)
     expect(clampTickets(50, 100)).toBe(20)
+  })
+})
+
+describe('formatDateTime', () => {
+  it('shows the venue time and names the zone, whatever zone the viewer is in', () => {
+    // 19:30 in India is 14:00 UTC; a reviewer on a UTC machine used to read 2:00 pm
+    // with nothing saying the venue's clock said 7:30 pm.
+    expect(formatDateTime('2026-12-13T14:00:00Z')).toBe('13 Dec 2026, 7:30 pm IST')
+  })
+
+  it('returns the value unchanged when it is not a date', () => {
+    expect(formatDateTime('not a date')).toBe('not a date')
   })
 })

@@ -30,10 +30,27 @@ export function formatMoney(value: string | number): string {
   return amount.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })
 }
 
+/**
+ * A moment as the venue reads it, with the zone named.
+ *
+ * The API sends UTC, and the browser renders in whatever zone the viewer happens
+ * to sit in, so the same event showed one time to a reviewer on a UTC machine and
+ * another to a customer in India with nothing saying which was which. Every demo
+ * venue is in India, so the time is shown in the venue's zone and the zone is
+ * named: "13 Dec 2026, 7:30 pm IST". A per-venue zone is a data-model change, not
+ * a formatting one, and is recorded as such in docs/improvements.md.
+ */
+export const VENUE_TIME_ZONE = 'Asia/Kolkata'
+
 export function formatDateTime(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+  const shown = date.toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: VENUE_TIME_ZONE,
+  })
+  return `${shown} IST`
 }
 
 export function clampTickets(desired: number, available: number): number {
