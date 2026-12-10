@@ -46,9 +46,19 @@ def engine(database_url: str):
     eng.dispose()
 
 
+@pytest.fixture(autouse=True)
+def clean_database(engine) -> Iterator[None]:
+    """Start every test from empty tables, whatever the previous test left behind."""
+    yield
+    tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
+    if tables:
+        with engine.begin() as conn:
+            conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
 @pytest.fixture
 def db_session(engine) -> Iterator[Session]:
-    """A session per test, with every table emptied afterwards."""
+    """A session per test, for tests that need to arrange rows directly."""
     factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
     session = factory()
     try:
@@ -56,10 +66,6 @@ def db_session(engine) -> Iterator[Session]:
     finally:
         session.rollback()
         session.close()
-        tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
-        if tables:
-            with engine.begin() as conn:
-                conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.event import Event
-from app.repositories import event_repository
+from app.repositories import booking_repository, event_repository
 from app.schemas.event import AddSeatsRequest, EventCreate, EventUpdate
 
 
@@ -63,6 +63,12 @@ def update(session: Session, event_id: uuid.UUID, payload: EventUpdate) -> Event
 
 def delete(session: Session, event_id: uuid.UUID) -> None:
     event = get_or_404(session, event_id)
+    if booking_repository.count_for_event(session, event_id) > 0:
+        raise AppError(
+            "HAS_BOOKINGS",
+            "This event has bookings, so it cannot be deleted. Cancel the bookings first.",
+            409,
+        )
     event_repository.delete(session, event)
     session.commit()
 

@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 
 from app.core.errors import AppError, app_error_handler
-from app.routers import auth, events
+from app.routers import auth, bookings, events
 
 
 def create_app() -> FastAPI:
@@ -15,6 +15,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(AppError, app_error_handler)
     app.include_router(auth.router)
     app.include_router(events.router)
+    app.include_router(bookings.router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

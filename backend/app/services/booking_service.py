@@ -1,0 +1,105 @@
+"""Booking rules: take seats atomically, cancel safely, keep the price paid."""
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.errors import AppError
+from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
+from app.models.event import Event
+from app.repositories import booking_repository, event_repository
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def book(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    event_id: uuid.UUID,
+    tickets: int,
+    idempotency_key: str | None = None,
+) -> Booking:
+    """Book tickets for an event, or explain precisely why that is not possible."""
+    if idempotency_key:
+        existing = booking_repository.find_by_idempotency_key(session, user_id, idempotency_key)
+        if existing is not None:
+            return existing
+
+    event = event_repository.get(session, event_id)
+    if event is None:
+        raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+
+    remaining = event_repository.decrement_seats(session, event_id, tickets)
+    if remaining is None:
+        session.rollback()
+        raise _booking_conflict(session, event_id, tickets)
+
+    booking = booking_repository.create(
+        session,
+        user_id=user_id,
+        event_id=event_id,
+        tickets=tickets,
+        unit_price=event.ticket_price,
+        total_price=event.ticket_price * tickets,
+        status=STATUS_CONFIRMED,
+        idempotency_key=idempotency_key,
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        if idempotency_key:
+            existing = booking_repository.find_by_idempotency_key(session, user_id, idempotency_key)
+            if existing is not None:
+                return existing
+        raise
+    session.refresh(booking)
+    return booking
+
+
+def _booking_conflict(session: Session, event_id: uuid.UUID, tickets: int) -> AppError:
+    """Work out which guard the conditional update tripped."""
+    event = event_repository.get(session, event_id)
+    if event is None:
+        return AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+    if event.starts_at <= _now():
+        return AppError("EVENT_PAST", "That event has already started.", 409)
+    return AppError(
+        "INSUFFICIENT_SEATS",
+        f"Only {event.seats_available} seat(s) remain for this event.",
+        409,
+        {"requested": tickets, "available": event.seats_available},
+    )
+
+
+def cancel(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> Booking:
+    """Cancel a booking the caller owns, before the event starts, exactly once."""
+    booking = booking_repository.get_for_update(session, booking_id)
+    if booking is None:
+        raise AppError("BOOKING_NOT_FOUND", "That booking does not exist.", 404)
+    if booking.user_id != user_id:
+        raise AppError("NOT_BOOKING_OWNER", "Only the person who booked can cancel it.", 403)
+    if booking.status == STATUS_CANCELLED:
+        raise AppError("ALREADY_CANCELLED", "That booking was already cancelled.", 409)
+
+    event = session.get(Event, booking.event_id)
+    if event is None:
+        raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+    if event.starts_at <= _now():
+        raise AppError("EVENT_STARTED", "That event has already started.", 409)
+
+    booking.status = STATUS_CANCELLED
+    booking.cancelled_at = _now()
+    event_repository.increase_seats(session, event.id, booking.tickets)
+    session.commit()
+    session.refresh(booking)
+    return booking
+
+
+def list_for_user(session: Session, user_id: uuid.UUID) -> list[Booking]:
+    return booking_repository.list_for_user(session, user_id)
