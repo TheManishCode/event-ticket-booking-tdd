@@ -3,10 +3,9 @@ from logging.config import fileConfig
 from sqlalchemy import create_engine, pool
 
 from alembic import context
-
+from app import models  # noqa: F401  (imports every model so autogenerate sees it)
 from app.core.config import get_settings
 from app.core.db import Base
-from app import models  # noqa: F401  (imports every model so autogenerate sees it)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
