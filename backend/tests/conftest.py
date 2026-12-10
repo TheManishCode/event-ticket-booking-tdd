@@ -1,5 +1,6 @@
 """Test fixtures: a real PostgreSQL database, isolated per test, and an API client."""
 
+import logging
 import os
 from collections.abc import Iterator
 
@@ -15,6 +16,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.db import Base, get_session
 from app.core.rate_limit import booking_limiter, login_limiter, public_limiter
 from app.main import create_app
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Stop logging once the run is over, so the embedded database can exit quietly.
+
+    pgserver writes one line from an atexit handler, and that handler runs after
+    pytest has closed the streams it captured, so the line lands as a
+    "Logging error" traceback in an otherwise green run. The line is harmless and
+    there is nowhere for it to go; what it costs is that a real error printed the
+    same way would be missed. Turning logging off at the end of the session is
+    the narrow fix: nothing is dropped that a person was still going to read.
+    """
+    logging.disable(logging.CRITICAL)
 
 
 @pytest.fixture(scope="session")
