@@ -1,8 +1,40 @@
-"""The demo accounts the README promises must actually work through the API."""
+"""The demo accounts the README promises must actually work through the API.
 
+The seed runs on every container boot and never re-sets the password of an
+account that already exists, so an account created before a password change
+keeps the old one and the documented password silently stops working. These
+tests pin what the seed says when that has happened: the account is reported,
+never quietly overwritten, because someone may have changed that password on
+purpose.
+"""
+
+import logging
+
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
+from app.core.config import get_settings
+from app.core.security import hash_password, verify_password
+from app.models.user import ROLE_ADMIN, ROLE_USER, User
 from scripts import seed
+
+
+@pytest.fixture
+def seed_into(db_session, engine, monkeypatch):
+    """Point the seed at the test database, as development, instead of the configured one."""
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    monkeypatch.setattr(seed, "get_session_factory", lambda: factory)
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    get_settings.cache_clear()
+    yield db_session
+    get_settings.cache_clear()
+
+
+def buyer() -> tuple[str, str]:
+    role_email_password = seed.demo_credentials()[0]
+    return role_email_password[1], role_email_password[2]
 
 
 def test_every_seeded_demo_account_can_register_and_sign_in(client: TestClient) -> None:
@@ -13,3 +45,92 @@ def test_every_seeded_demo_account_can_register_and_sign_in(client: TestClient) 
         signed_in = client.post("/api/auth/login", json={"email": email, "password": password})
         assert signed_in.status_code == 200, f"{role} account {email} could not sign in"
         assert signed_in.json()["user"]["email"] == email
+
+
+def test_a_fresh_seed_says_which_accounts_it_created(seed_into, capsys) -> None:
+    email, _ = buyer()
+
+    assert seed.main() == 0
+
+    assert f"{email}=created" in capsys.readouterr().out
+
+
+def test_a_second_seed_run_says_it_kept_the_account_rather_than_creating_it(
+    seed_into, capsys
+) -> None:
+    email, _ = buyer()
+    assert seed.main() == 0
+    capsys.readouterr()
+
+    assert seed.main() == 0
+
+    out = capsys.readouterr().out
+    assert f"{email}=kept" in out
+    assert f"{email}=created" not in out
+
+
+def test_an_existing_buyer_with_a_different_password_is_reported_and_left_alone(
+    seed_into, caplog, capsys
+) -> None:
+    email, documented = buyer()
+    seed_into.add(
+        User(email=email, password_hash=hash_password("an-older-password"), role=ROLE_USER)
+    )
+    seed_into.commit()
+
+    with caplog.at_level(logging.WARNING, logger="app.seed"):
+        assert seed.main() == 0
+
+    line = next(
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith("seed_password_mismatch")
+    )
+    assert email in line
+    seed_into.expire_all()
+    stored = seed_into.scalar(select(User).where(User.email == email))
+    assert verify_password("an-older-password", stored.password_hash), "the seed reset a password"
+    assert not verify_password(documented, stored.password_hash)
+
+    out = capsys.readouterr().out
+    assert f"{email}=password_mismatch" in out
+    assert "will not sign in" in out
+
+
+def test_an_existing_administrator_with_a_different_password_is_reported(
+    seed_into, monkeypatch, caplog
+) -> None:
+    monkeypatch.setenv("SEED_ADMIN_EMAIL", "ops@example.com")
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "the-documented-operator-password")
+    seed_into.add(
+        User(
+            email="ops@example.com",
+            password_hash=hash_password("a-different-operator-password"),
+            role=ROLE_ADMIN,
+        )
+    )
+    seed_into.commit()
+
+    with caplog.at_level(logging.WARNING, logger="app.seed"):
+        assert seed.main() == 0
+
+    line = next(
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith("seed_password_mismatch")
+    )
+    assert "ops@example.com" in line
+    assert "role=admin" in line
+
+
+def test_a_matching_password_produces_no_mismatch_warning(seed_into, caplog) -> None:
+    email, documented = buyer()
+    seed_into.add(User(email=email, password_hash=hash_password(documented), role=ROLE_USER))
+    seed_into.commit()
+
+    with caplog.at_level(logging.WARNING, logger="app.seed"):
+        assert seed.main() == 0
+
+    assert not [
+        r for r in caplog.records if r.getMessage().startswith("seed_password_mismatch")
+    ]

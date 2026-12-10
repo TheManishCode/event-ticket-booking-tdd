@@ -25,7 +25,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.db import get_session_factory
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
 
@@ -65,13 +65,54 @@ def environment_allows_seeding() -> bool:
     return get_settings().environment.lower() == "development"
 
 
-def _ensure_user(session, email: str, password: str, role: str) -> User:
+CREATED = "created"
+KEPT = "kept"
+PASSWORD_MISMATCH = "password_mismatch"
+
+
+def _ensure_user(session, email: str, password: str, role: str) -> tuple[User, str]:
+    """Create the account, or keep the one that is there and say which happened.
+
+    Returns the user and what this run did: ``created``, ``kept`` when the stored
+    password is the one this run was given, or ``password_mismatch`` when the
+    account already exists with a different password.
+
+    A different password is reported, never overwritten. Someone may have changed
+    it on purpose, and a seed that silently resets a credential is a worse
+    surprise than a loud warning: it would make the account that was working stop
+    working instead of the other way round.
+    """
     user = session.scalar(select(User).where(User.email == email))
     if user is None:
         user = User(email=email, password_hash=hash_password(password), role=role)
         session.add(user)
         session.flush()
-    return user
+        return user, CREATED
+    if verify_password(password, user.password_hash):
+        return user, KEPT
+    return user, PASSWORD_MISMATCH
+
+
+def _report_mismatch(logger, email: str, role: str, variable: str) -> None:
+    """Say out loud that the documented password for an existing account is not the real one.
+
+    This is the failure that looks like a broken login and is not one: the
+    password in the README is refused, the account answers "email or password is
+    incorrect", and nothing anywhere says the seed left an older password in
+    place.
+    """
+    logger.warning(
+        "seed_password_mismatch email=%s role=%s detail=%s",
+        email,
+        role,
+        "the account already exists with a different password, so the documented one will not "
+        "sign in; the stored password was left alone",
+    )
+    print(
+        f"seed: {email} already exists with a different password, so the password documented "
+        f"for it will not sign in. The stored password was left alone. Delete the account so "
+        f"the seed recreates it, or set its password to the documented one ({variable})."
+    )
 
 
 def main() -> int:
@@ -91,28 +132,34 @@ def main() -> int:
     # privileges, and the documented walkthrough signs in as it. It is created
     # first, so a missing administrator secret cannot take it down with it.
     accounts = demo_credentials()
+    states: list[str] = []
     for role, email, password in accounts:
-        _ensure_user(session, email, password, role)
+        _, outcome = _ensure_user(session, email, password, role)
+        states.append(f"{email}={outcome}")
+        if outcome == PASSWORD_MISMATCH:
+            _report_mismatch(logger, email, role, "SEED_USER_PASSWORD")
 
     operator = admin_credentials()
     if operator is None or len(operator[1]) < MINIMUM_PASSWORD_LENGTH:
         session.commit()
         if operator is None:
             print(
-                "seed: demo buyer created; no administrator - set SEED_ADMIN_EMAIL and "
+                f"seed: {' '.join(states)}; no administrator - set SEED_ADMIN_EMAIL and "
                 "SEED_ADMIN_PASSWORD (15 characters or more) to create one. Demo events need "
                 "an administrator to own them, so none were created."
             )
         else:
             print(
-                f"seed: demo buyer created; no administrator - SEED_ADMIN_PASSWORD must be at "
+                f"seed: {' '.join(states)}; no administrator - SEED_ADMIN_PASSWORD must be at "
                 f"least {MINIMUM_PASSWORD_LENGTH} characters. Demo events need an administrator "
                 "to own them, so none were created."
             )
         return 0
 
     admin_email, admin_password = operator
-    admin = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
+    admin, admin_outcome = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
+    if admin_outcome == PASSWORD_MISMATCH:
+        _report_mismatch(logger, admin_email, ROLE_ADMIN, "SEED_ADMIN_PASSWORD")
 
     now = datetime.now(timezone.utc)
     demo_events = [
@@ -139,8 +186,9 @@ def main() -> int:
                 )
             )
     session.commit()
-    summary = ", ".join(f"{role}={email}" for role, email, _ in accounts)
-    print(f"seeded admin={admin_email} {summary} events={len(demo_events)}")
+    print(
+        f"seeded admin={admin_email}={admin_outcome} {' '.join(states)} events={len(demo_events)}"
+    )
     return 0
 
 

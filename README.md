@@ -130,6 +130,15 @@ The buyer is a development fixture in `backend/scripts/seed.py`. The
 administrator is created only from the environment, because a password that is
 written in a public repository is not a password.
 
+The seed never re-sets the password of an account that already exists, so a
+database that predates a password change keeps the old one and the documented
+password stops working. When that happens the seed says so at startup instead of
+leaving you with a login that looks broken: it logs `seed_password_mismatch` with
+the account, and the summary line reads `<email>=password_mismatch`. Delete that
+account so the seed recreates it, or set its password back to the documented one.
+The stored password is never overwritten, because someone may have changed it on
+purpose.
+
 The seed runs on every container start, so it gates itself: outside
 `ENVIRONMENT=development` it writes nothing at all, and without
 `SEED_ADMIN_PASSWORD` it creates no administrator and says so in the logs. The
