@@ -32,7 +32,7 @@ export function EventCard({ event, onBook, now }: Props) {
         </p>
         {scarce && (
           <p className="mt-2 inline-flex w-fit rounded-full bg-warn-soft px-2.5 py-1 text-xs font-medium text-warn">
-            {event.seats_available} seats left
+            {event.seats_available === 1 ? '1 seat left' : `${event.seats_available} seats left`}
           </p>
         )}
       </div>

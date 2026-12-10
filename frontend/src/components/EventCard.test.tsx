@@ -27,7 +27,13 @@ describe('EventCard', () => {
   it('shows how few seats are left only when it is nearly gone', () => {
     render(<EventCard event={{ ...baseEvent, seats_available: 1 }} now={now} />)
 
-    expect(screen.getByText('1 seats left')).toBeInTheDocument()
+    expect(screen.getByText('1 seat left')).toBeInTheDocument()
+  })
+
+  it('says seats, plural, when there is more than one', () => {
+    render(<EventCard event={{ ...baseEvent, seats_available: 2 }} now={now} />)
+
+    expect(screen.getByText('2 seats left')).toBeInTheDocument()
   })
 
   it('stays quiet about the seat count when the event is comfortable', () => {
