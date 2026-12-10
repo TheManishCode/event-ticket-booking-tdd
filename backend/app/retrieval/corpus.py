@@ -53,7 +53,7 @@ POLICIES: tuple[Policy, ...] = (
         id="policy:holds",
         title="Holding seats while you decide",
         text=(
-            "When the hold feature is enabled, you can hold seats for ten minutes while you decide. A hold "
+            "You can hold seats for ten minutes while you decide. A hold "
             "takes the seats out of inventory the same way a booking does. Confirming a hold turns it into a "
             "booking at the price you were shown. Releasing a hold, or letting it expire, returns the seats "
             "to the event. A hold belongs to the person who created it."

@@ -129,3 +129,17 @@ def test_the_eval_set_meets_its_precision_and_refusal_thresholds(corpus) -> None
     assert report.precision_at_3 >= 0.80, report.summary()
     assert report.refusal_accuracy >= 0.90, report.summary()
     assert report.every_answer_cited, report.summary()
+
+
+def test_no_policy_answer_names_an_internal_flag() -> None:
+    """A customer's answer must not read like a config file.
+
+    "When the hold feature is enabled" tells a visitor about a flag they cannot
+    see and makes the answer conditional on something outside their world.
+    """
+    from app.retrieval.corpus import POLICIES
+
+    for policy in POLICIES:
+        lowered = policy.text.lower()
+        for word in ("enabled", "feature flag", "environment variable", "config"):
+            assert word not in lowered, f"{policy.title!r} leaks {word!r}"
