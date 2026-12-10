@@ -37,3 +37,21 @@ Entries are in the order I hit them.
 | 25 | Error responses include the failing field names from Pydantic. | Applied | Kept on purpose: the alternative is a user who cannot tell why a form was rejected. No stack traces or SQLAlchemy errors reach the client; the error envelope carries a stable code and a message. |
 | 26 | The Argon2 parameters were whatever the library default happened to be. | Applied | RFC 9106's second recommended option is now pinned explicitly: Argon2id, t=3, p=4 lanes, 64 MiB, 16-byte salt, 32-byte tag. A library upgrade cannot silently weaken the hash. |
 | 27 | Request bodies have no size limit at the server layer. | Deferred | Uvicorn and the reverse proxy are where this belongs in a real deployment. The schemas cap every field length, which bounds the damage from a large but well-formed body. |
+| 28 | The seeded demo accounts used `@kata.local`, which the API's own email validation rejects, so the documented logins could never sign in. Found by trying to sign in as the demo user against a live server, not by reading the code. | Applied | The addresses moved to `kata.dev` and a test now registers and signs in as every account the README documents, so the demo path cannot rot again. |
+
+## What would matter in production, and what is only interesting
+
+The deferred rows split cleanly. If this ever ran for real users, these are the
+ones that would come back:
+
+- 18 (stateless refresh tokens): no revocation means a stolen token is good for a week. Token state, or a much shorter refresh lifetime.
+- 19 and 20 (in-process limiter, socket address only): the throttle stops working the moment there are two containers or a proxy in front. Shared store plus a configured trusted-proxy list.
+- 17 (registration enumeration): needs verification email. Not hard, but it is a feature, not a hardening pass.
+- 21 (password blocklist): the cheapest real gain left. A breached-password list is a data file and a check on two endpoints.
+- 24 and 27 (unbounded search, no body limit): only bites at scale, and belongs partly at the proxy.
+
+Interesting rather than important for this project:
+
+- 16 (CSP `'unsafe-inline'` for styles): worth closing if the app ever renders third-party content, otherwise noise.
+- 26 (Argon2 parameters): already pinned to the RFC's second option; the remaining work is a tuning exercise, not a risk.
+- 22 and 23 (token in memory, silent refresh): deliberate choices for a demo. A production app would want the same shape plus a server-side session list.

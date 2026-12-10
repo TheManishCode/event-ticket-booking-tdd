@@ -19,6 +19,27 @@ from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
 
 
+def demo_credentials() -> list[tuple[str, str, str]]:
+    """The accounts the README documents, so a test can prove they work through the API.
+
+    The addresses use a real top-level domain on purpose: the API validates
+    emails, and a reserved name such as `.local` is rejected at sign-in even
+    though the seed can write it straight to the database.
+    """
+    return [
+        (
+            ROLE_ADMIN,
+            os.getenv("SEED_ADMIN_EMAIL", "admin@kata.dev"),
+            os.getenv("SEED_ADMIN_PASSWORD", "admin-password-123"),
+        ),
+        (
+            ROLE_USER,
+            os.getenv("SEED_USER_EMAIL", "asha@kata.dev"),
+            os.getenv("SEED_USER_PASSWORD", "user-password-123"),
+        ),
+    ]
+
+
 def _ensure_user(session, email: str, password: str, role: str) -> User:
     user = session.scalar(select(User).where(User.email == email))
     if user is None:
@@ -29,14 +50,15 @@ def _ensure_user(session, email: str, password: str, role: str) -> User:
 
 
 def main() -> None:
-    admin_email = os.getenv("SEED_ADMIN_EMAIL", "admin@kata.local")
-    admin_password = os.getenv("SEED_ADMIN_PASSWORD", "admin-password-123")
-    user_email = os.getenv("SEED_USER_EMAIL", "asha@kata.local")
-    user_password = os.getenv("SEED_USER_PASSWORD", "user-password-123")
-
     session = get_session_factory()()
-    admin = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
-    _ensure_user(session, user_email, user_password, ROLE_USER)
+    admin: User | None = None
+    accounts = demo_credentials()
+    for role, email, password in accounts:
+        created = _ensure_user(session, email, password, role)
+        if role == ROLE_ADMIN:
+            admin = created
+    if admin is None:  # pragma: no cover - demo_credentials always includes an admin
+        raise RuntimeError("the demo credentials list needs an administrator")
 
     now = datetime.now(timezone.utc)
     demo_events = [
@@ -63,7 +85,8 @@ def main() -> None:
                 )
             )
     session.commit()
-    print(f"seeded admin={admin_email} user={user_email} events={len(demo_events)}")
+    summary = ", ".join(f"{role}={email}" for role, email, _ in accounts)
+    print(f"seeded {summary} events={len(demo_events)}")
 
 
 if __name__ == "__main__":
