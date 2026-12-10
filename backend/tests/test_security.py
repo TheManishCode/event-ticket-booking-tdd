@@ -45,7 +45,7 @@ def reset_limiter():
 # --- Token handling -------------------------------------------------------
 
 
-def test_login_issues_a_short_lived_access_token_and_a_refresh_token(client: TestClient) -> None:
+def test_login_issues_a_short_lived_access_token_and_a_refresh_cookie(client: TestClient) -> None:
     register(client)
 
     body = login(client).json()
@@ -53,14 +53,17 @@ def test_login_issues_a_short_lived_access_token_and_a_refresh_token(client: Tes
     assert body["token_type"] == "bearer"
     assert body["expires_in"] == get_settings().access_token_minutes * 60
     assert body["expires_in"] <= 15 * 60
-    assert body["refresh_token"]
+    # The refresh token is a cookie, never a field a script could read.
+    assert "refresh_token" not in body
+    assert client.cookies.get("refresh_token")
 
 
-def test_refresh_token_returns_a_working_access_token(client: TestClient) -> None:
+def test_the_refresh_cookie_returns_a_working_access_token(client: TestClient) -> None:
     register(client)
-    refresh_token = login(client).json()["refresh_token"]
+    login(client)
 
-    response = client.post("/api/auth/refresh", json={"refresh_token": refresh_token})
+    # No body: the browser sends the cookie and nothing else.
+    response = client.post("/api/auth/refresh")
 
     assert response.status_code == 200
     access_token = response.json()["access_token"]
@@ -69,7 +72,8 @@ def test_refresh_token_returns_a_working_access_token(client: TestClient) -> Non
 
 def test_a_refresh_token_is_not_accepted_as_a_bearer_token(client: TestClient) -> None:
     register(client)
-    refresh_token = login(client).json()["refresh_token"]
+    login(client)
+    refresh_token = client.cookies.get("refresh_token")
 
     response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {refresh_token}"})
 

@@ -21,7 +21,14 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=1, max_length=4096)
+    """The refresh token normally arrives in the HttpOnly cookie.
+
+    A body field is still accepted for a client that has no cookie jar, but the
+    browser path never uses it: putting the token where a script can read it is
+    what the cookie exists to avoid.
+    """
+
+    refresh_token: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
 class UserResponse(BaseModel):
@@ -33,8 +40,13 @@ class UserResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """The access token and who it belongs to.
+
+    The refresh token is deliberately absent: it is set as an HttpOnly cookie, so
+    no script on the page, and nothing reading this JSON, ever holds it.
+    """
+
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse

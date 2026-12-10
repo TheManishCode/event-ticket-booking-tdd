@@ -45,23 +45,59 @@ def _client_ip(request: Request) -> str:
     return caller_address(request)
 
 
-def _token_response(session: Session, user: User, session_id: uuid.UUID) -> TokenResponse:
-    """Mint the pair for an existing session. The refresh token it returns is the
-    one the session is keyed on, so the caller stores the hash of what it sends."""
+def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
+    """Put the refresh token where a reload can find it and page script cannot.
+
+    Scoped to the auth paths so it is not attached to ordinary API calls, and
+    HttpOnly so no script on the page can read it. Secure and SameSite come from
+    settings, because a split origin needs different values than a single one.
+    """
+    settings = get_settings()
+    response.set_cookie(
+        key=settings.refresh_cookie_name,
+        value=refresh_token,
+        max_age=settings.refresh_token_minutes * 60,
+        path="/api/auth",
+        domain=settings.refresh_cookie_domain or None,
+        secure=settings.refresh_cookie_secure_effective,
+        httponly=True,
+        samesite=settings.refresh_cookie_samesite,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.refresh_cookie_name,
+        path="/api/auth",
+        domain=settings.refresh_cookie_domain or None,
+        secure=settings.refresh_cookie_secure_effective,
+        httponly=True,
+        samesite=settings.refresh_cookie_samesite,
+    )
+
+
+def _token_response(session: Session, user: User, session_id: uuid.UUID, response: Response) -> TokenResponse:
+    """Mint the pair for an existing session.
+
+    The access token goes in the body and the refresh token goes in the cookie,
+    keyed by the hash the session stores. The body never carries the refresh
+    token: a value in JSON is a value a script can read.
+    """
     refresh_token = create_refresh_token(user, session_id)
     session_service.store_refresh(session, session_id, refresh_token)
+    _set_refresh_cookie(response, refresh_token)
     return TokenResponse(
         access_token=create_access_token(user, session_id),
-        refresh_token=refresh_token,
         expires_in=get_settings().access_token_minutes * 60,
         user=UserResponse.model_validate(user),
     )
 
 
-def _new_session_response(session: Session, user: User) -> TokenResponse:
+def _new_session_response(session: Session, user: User, response: Response) -> TokenResponse:
     """Open a session on sign-in and return tokens bound to it."""
     record = session_service.start(session, user_id=user.id)
-    return _token_response(session, user, record.id)
+    return _token_response(session, user, record.id, response)
 
 
 def _pause(seconds: float) -> None:
@@ -87,7 +123,12 @@ def register(
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, session: Session = Depends(get_session)) -> TokenResponse:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    session: Session = Depends(get_session),
+) -> TokenResponse:
     """Sign in, with a cost for guessing and no lock on the account.
 
     A wrong password for a real account and a wrong password for an unknown one
@@ -115,12 +156,15 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
         raise
     account_backoff.clear(account_key)
     address_failures.clear(address_key)
-    return _new_session_response(session, user)
+    return _new_session_response(session, user, response)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(
-    payload: RefreshRequest, request: Request, session: Session = Depends(get_session)
+    request: Request,
+    response: Response,
+    payload: RefreshRequest | None = None,
+    session: Session = Depends(get_session),
 ) -> TokenResponse:
     """Trade a refresh token for a new pair, rotating the one presented.
 
@@ -131,16 +175,19 @@ def refresh(
     keys = [f"refresh:ip:{_client_ip(request)}"]
     _guard(keys)
     login_limiter.record_failure(keys[0])
-    claims = decode_token(payload.refresh_token, expected_type=TOKEN_TYPE_REFRESH)
+    presented = _refresh_token_from(request, payload)
+    if not presented:
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
+    claims = decode_token(presented, expected_type=TOKEN_TYPE_REFRESH)
     user = session.get(User, _user_id(claims))
     if user is None:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
     record = session_service.rotate(
         session,
-        refresh_token=payload.refresh_token,
+        refresh_token=presented,
         new_refresh_token=create_refresh_token(user, _as_session_id(claims)),
     )
-    return _token_response(session, user, record.id)
+    return _token_response(session, user, record.id, response)
 
 
 @router.post("/logout", status_code=204)
@@ -162,9 +209,25 @@ def logout(
             claims = None
         if claims and claims.get("sid"):
             session_service.revoke(session, _as_session_id(claims))
-    if payload is not None and payload.refresh_token:
-        session_service.revoke_by_refresh_token(session, payload.refresh_token)
-    return Response(status_code=204)
+    presented = _refresh_token_from(request, payload)
+    if presented:
+        session_service.revoke_by_refresh_token(session, presented)
+    response = Response(status_code=204)
+    _clear_refresh_cookie(response)
+    return response
+
+
+def _refresh_token_from(request: Request, payload: object | None) -> str | None:
+    """What the caller presented: a body token if it named one, else the cookie.
+
+    A browser sends only the cookie; a client with no cookie jar sends the body.
+    The body wins when both are present, so the token a caller names is the token
+    that is judged, rather than a fresh cookie quietly standing in for a stale one.
+    """
+    from_body = getattr(payload, "refresh_token", None)
+    if from_body:
+        return from_body
+    return request.cookies.get(get_settings().refresh_cookie_name)
 
 
 def _as_session_id(claims: dict) -> uuid.UUID | None:

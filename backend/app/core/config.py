@@ -33,6 +33,17 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_minutes: int = 60 * 24 * 7
+    # The refresh token is carried in an HttpOnly cookie, so a reload can find it
+    # and no script on the page can read it. The cookie is scoped to the auth
+    # paths and is only ever read by refresh and logout.
+    refresh_cookie_name: str = "refresh_token"
+    # SameSite=Lax is the right answer for a single origin. "none" is only for a
+    # split origin, and Safari blocks a third-party cookie outright, which would
+    # sign an iPhone visitor out on every reload.
+    refresh_cookie_samesite: str = "lax"
+    # Unset means "decide from the environment": Secure everywhere but development.
+    refresh_cookie_secure: bool | None = None
+    refresh_cookie_domain: str = ""
     cors_origins: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
@@ -88,6 +99,13 @@ class Settings(BaseSettings):
     def docs_enabled(self) -> bool:
         """Interactive API docs are a development tool, not a public map of the API."""
         return self.environment.lower() == "development"
+
+    @property
+    def refresh_cookie_secure_effective(self) -> bool:
+        """A cookie without Secure must never leave the machine in production."""
+        if self.refresh_cookie_secure is not None:
+            return self.refresh_cookie_secure
+        return self.environment.lower() not in {"development", "test", "testing", "local"}
 
     @property
     def cors_origin_list(self) -> list[str]:

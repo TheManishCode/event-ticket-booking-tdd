@@ -14,6 +14,11 @@ from app.core.config import get_settings
 PASSWORD = "correct horse battery"
 
 
+def _cookie(client: TestClient) -> str | None:
+    """The refresh token as the browser holds it: in the jar, not in the JSON."""
+    return client.cookies.get("refresh_token")
+
+
 def _sign_in(client: TestClient, email: str = "asha@example.com") -> dict:
     client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
     response = client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
@@ -32,7 +37,7 @@ def _claims(token: str) -> dict:
 def test_tokens_carry_the_id_of_the_session_they_belong_to(client: TestClient) -> None:
     tokens = _sign_in(client)
 
-    assert _claims(tokens["access_token"])["sid"] == _claims(tokens["refresh_token"])["sid"]
+    assert _claims(tokens["access_token"])["sid"] == _claims(_cookie(client) or "")["sid"]
 
 
 def test_logout_ends_the_session_immediately(client: TestClient) -> None:
@@ -40,71 +45,75 @@ def test_logout_ends_the_session_immediately(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     assert client.post("/api/auth/logout", headers=headers).status_code == 204
+    assert _cookie(client) is None
 
     assert _me(client, tokens["access_token"]).status_code == 401
     assert _me(client, tokens["access_token"]).json()["error"]["code"] == "SESSION_REVOKED"
 
 
-def test_logout_works_from_the_refresh_token_alone(client: TestClient) -> None:
-    """The browser may have lost its access token; the refresh token still has to die."""
+def test_logout_works_from_the_refresh_cookie_alone(client: TestClient) -> None:
+    """The browser may have lost its access token; the cookie still has to die."""
     tokens = _sign_in(client)
 
-    response = client.post("/api/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+    response = client.post("/api/auth/logout")
 
     assert response.status_code == 204
     assert _me(client, tokens["access_token"]).status_code == 401
-    retry = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert retry.status_code == 401
+    assert _cookie(client) is None
+    assert client.post("/api/auth/refresh").status_code == 401
 
 
 def test_signing_out_on_one_device_leaves_the_other_device_signed_in(client: TestClient) -> None:
     first = _sign_in(client)
     second = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD}).json()
 
+    # One browser, one cookie jar, so the second device's cookie is cleared here to
+    # stand in for the second device being a different browser.
+    client.cookies.clear()
     client.post("/api/auth/logout", headers={"Authorization": f"Bearer {first['access_token']}"})
 
     assert _me(client, first["access_token"]).status_code == 401
     assert _me(client, second["access_token"]).status_code == 200
 
 
-def test_a_refresh_token_works_once_and_returns_its_replacement(client: TestClient) -> None:
-    tokens = _sign_in(client)
+def test_a_refresh_cookie_works_once_and_is_replaced(client: TestClient) -> None:
+    _sign_in(client)
+    original = _cookie(client)
 
-    first = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    first = client.post("/api/auth/refresh")
 
     assert first.status_code == 200
-    replacement = first.json()["refresh_token"]
-    assert replacement != tokens["refresh_token"]
+    assert _cookie(client) != original
     assert _me(client, first.json()["access_token"]).status_code == 200
-    second = client.post("/api/auth/refresh", json={"refresh_token": replacement})
-    assert second.status_code == 200
+    assert client.post("/api/auth/refresh").status_code == 200
 
 
 def test_a_replayed_refresh_token_is_refused_and_ends_the_session(client: TestClient) -> None:
     """A copy of a rotated token is the signature of a theft, so the session goes."""
-    tokens = _sign_in(client)
-    replacement = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).json()[
-        "refresh_token"
-    ]
+    _sign_in(client)
+    stolen = _cookie(client) or ""
+    client.post("/api/auth/refresh")
+    replacement = _cookie(client) or ""
+    assert replacement and replacement != stolen
 
-    replay = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    # The thief has the old token and no cookie, which is the shape a real replay
+    # takes: the browser's jar is not theirs to use.
+    replay = client.post("/api/auth/refresh", json={"refresh_token": stolen})
 
     assert replay.status_code == 401
     assert replay.json()["error"]["code"] == "INVALID_TOKEN"
-    # The thief's replay also locks out the device that held the real token, which
-    # is the point: a reissued pair would have left the copy working.
-    assert client.post("/api/auth/refresh", json={"refresh_token": replacement}).status_code == 401
+    # The replay also ends the session the real device was holding, which is the
+    # point: a reissued pair would have left the copy working.
+    assert client.post("/api/auth/refresh").status_code == 401
 
 
 def test_rotating_extends_the_refresh_token_life(client: TestClient) -> None:
-    tokens = _sign_in(client)
-    original = _claims(tokens["refresh_token"])["exp"]
+    _sign_in(client)
+    original = _claims(_cookie(client) or "")["exp"]
 
-    rotated = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).json()[
-        "refresh_token"
-    ]
+    assert client.post("/api/auth/refresh").status_code == 200
 
-    assert _claims(rotated)["exp"] >= original
+    assert _claims(_cookie(client) or "")["exp"] >= original
     assert get_settings().refresh_token_minutes > get_settings().access_token_minutes
 
 
@@ -118,3 +127,30 @@ def test_an_access_token_without_a_session_is_refused(client: TestClient) -> Non
     response = _me(client, forged)
 
     assert response.status_code == 401
+
+
+def test_the_refresh_cookie_is_unreadable_by_page_script_and_scoped_to_auth(client: TestClient) -> None:
+    """The attributes are the security property, so assert them on the wire."""
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
+
+    response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
+
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie
+    assert "path=/api/auth" in cookie
+    assert "samesite=lax" in cookie
+    assert "domain=" not in cookie
+    assert "secure" not in cookie  # development is served over plain http
+
+
+def test_the_cookie_is_secure_in_production(monkeypatch, client: TestClient) -> None:
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "refresh_cookie_secure", None)
+    monkeypatch.setattr(settings, "environment", "production")
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
+
+    response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
+
+    assert "secure" in response.headers["set-cookie"].lower()
