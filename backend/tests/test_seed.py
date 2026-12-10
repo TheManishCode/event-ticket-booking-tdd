@@ -155,3 +155,28 @@ def test_seeded_events_start_at_an_evening_hour_in_the_venues_timezone(
         local = event.starts_at.astimezone(ZoneInfo("Asia/Kolkata"))
         assert (local.hour, local.minute) == (19, 30), f"{event.event_code} starts at {local}"
         assert event.starts_at > datetime.now(timezone.utc), f"{event.event_code} is in the past"
+
+
+def test_an_existing_demo_event_placed_at_the_wrong_hour_is_retimed(seed_into, monkeypatch, caplog):
+    """An event an older seed placed at 1:26 am stays wrong until the row is fixed."""
+    monkeypatch.setenv("SEED_ADMIN_EMAIL", "ops@example.com")
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "the-documented-operator-password")
+    assert seed.main() == 0
+    seed_into.expire_all()
+    event = seed_into.scalar(select(Event).where(Event.event_code == "KATA-MUSIC-01"))
+    booked = event.seats_available
+    event.starts_at = datetime(2026, 12, 14, 1, 26, tzinfo=timezone.utc)
+    seed_into.commit()
+
+    with caplog.at_level(logging.INFO, logger="app.seed"):
+        assert seed.main() == 0
+
+    seed_into.expire_all()
+    corrected = seed_into.scalar(select(Event).where(Event.event_code == "KATA-MUSIC-01"))
+    local = corrected.starts_at.astimezone(ZoneInfo("Asia/Kolkata"))
+    assert (local.hour, local.minute) == (19, 30)
+    assert corrected.seats_available == booked, "retiming changed the seat count"
+    line = next(
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("seed_event_retimed")
+    )
+    assert "KATA-MUSIC-01" in line

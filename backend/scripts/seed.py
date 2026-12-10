@@ -188,24 +188,42 @@ def main() -> int:
         ("KATA-MUSIC-02", "Unplugged Rooftop", "Bengaluru", "concert", 30, "1299.00", 90),
         ("KATA-OTHER-01", "Community Meetup", "Hunsur", "other", 5, "0.00", 60),
     ]
+    retimed = 0
     for code, name, venue, category, days, price, seats in demo_events:
-        if session.scalar(select(Event).where(Event.event_code == code)) is None:
+        starts_at = demo_start(now, days)
+        existing = session.scalar(select(Event).where(Event.event_code == code))
+        if existing is None:
             session.add(
                 Event(
                     event_code=code,
                     name=name,
                     venue=venue,
                     category=category,
-                    starts_at=demo_start(now, days),
+                    starts_at=starts_at,
                     ticket_price=Decimal(price),
                     seats_total=seats,
                     seats_available=seats,
                     created_by=admin.id,
                 )
             )
+            continue
+        # A demo event that already exists keeps its seats, its bookings and its
+        # identity, but its start time comes from this fixture: an event placed by
+        # an older seed at whatever hour that seed ran is a defect on the first
+        # screen, and it stays one until the row itself is corrected.
+        if existing.starts_at != starts_at:
+            logger.info(
+                "seed_event_retimed code=%s was=%s now=%s",
+                code,
+                existing.starts_at.isoformat(),
+                starts_at.isoformat(),
+            )
+            existing.starts_at = starts_at
+            retimed += 1
     session.commit()
     print(
-        f"seeded admin={admin_email}={admin_outcome} {' '.join(states)} events={len(demo_events)}"
+        f"seeded admin={admin_email}={admin_outcome} {' '.join(states)} "
+        f"events={len(demo_events)} retimed={retimed}"
     )
     return 0
 
