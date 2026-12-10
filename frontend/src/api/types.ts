@@ -66,4 +66,5 @@ export interface TicketView {
   starts_at: string
   tickets: number
   status: string
+  admitted: boolean
 }

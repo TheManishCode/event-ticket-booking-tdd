@@ -117,6 +117,12 @@ export const api = {
     request<import('./types').TicketLink>(`/api/bookings/${bookingId}/ticket-link`, {
       method: 'POST',
     }),
-  redeemTicket: (token: string) =>
+  // Reading a pass never spends it: chat apps unfurl links with GET, and a
+  // prefetch must not burn a ticket before its owner opens it.
+  describeTicket: (token: string) =>
     request<import('./types').TicketView>(`/api/tickets/${encodeURIComponent(token)}`),
+  admitTicket: (token: string) =>
+    request<import('./types').TicketView>(`/api/tickets/${encodeURIComponent(token)}/admit`, {
+      method: 'POST',
+    }),
 }

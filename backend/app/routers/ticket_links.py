@@ -31,14 +31,7 @@ def issue_link(
     return TicketLinkResponse(token=issued.token, expires_at=issued.expires_at)
 
 
-@router.get(
-    "/api/tickets/{token}",
-    response_model=TicketViewResponse,
-    dependencies=[Depends(public_rate_limit)],
-)
-def redeem(token: str, session: Session = Depends(get_session)) -> TicketViewResponse:
-    """No session required: the encrypted single-use token is the credential."""
-    view = ticket_link_service.consume(session, token)
+def _response(view: ticket_link_service.TicketView) -> TicketViewResponse:
     return TicketViewResponse(
         booking_id=view.booking_id,
         event_name=view.event_name,
@@ -46,4 +39,25 @@ def redeem(token: str, session: Session = Depends(get_session)) -> TicketViewRes
         starts_at=view.starts_at,
         tickets=view.tickets,
         status=view.status,
+        admitted=view.admitted,
     )
+
+
+@router.get(
+    "/api/tickets/{token}",
+    response_model=TicketViewResponse,
+    dependencies=[Depends(public_rate_limit)],
+)
+def describe(token: str, session: Session = Depends(get_session)) -> TicketViewResponse:
+    """Show the pass. Reading it does not spend it."""
+    return _response(ticket_link_service.describe(session, token))
+
+
+@router.post(
+    "/api/tickets/{token}/admit",
+    response_model=TicketViewResponse,
+    dependencies=[Depends(public_rate_limit)],
+)
+def admit(token: str, session: Session = Depends(get_session)) -> TicketViewResponse:
+    """Spend the link. This is the step that happens once, at the door."""
+    return _response(ticket_link_service.consume(session, token))

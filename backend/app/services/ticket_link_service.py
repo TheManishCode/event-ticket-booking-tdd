@@ -48,6 +48,7 @@ class TicketView:
     starts_at: datetime
     tickets: int
     status: str
+    admitted: bool = False
 
 
 def _decode_key(raw: str) -> bytes:
@@ -162,6 +163,32 @@ def _decrypt(token: str) -> dict:
     return claims
 
 
+def describe(session: Session, token: str) -> TicketView:
+    """What the pass says, without spending it.
+
+    A GET must not consume a credential: link previews, chat unfurls and browser
+    prefetchers all issue GETs for a URL the moment it is pasted somewhere, and
+    any of them would burn the ticket before the person holding it opened it.
+    """
+    claims = _decrypt(token)
+    link = session.get(TicketLink, claims["jti"])
+    if link is None:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    booking = session.get(Booking, link.booking_id)
+    if booking is None:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    event = session.get(Event, booking.event_id)
+    return TicketView(
+        booking_id=booking.id,
+        event_name=event.name if event else "",
+        venue=event.venue if event else "",
+        starts_at=event.starts_at if event else booking.booked_at,
+        tickets=booking.tickets,
+        status=booking.status,
+        admitted=link.used_at is not None,
+    )
+
+
 def consume(session: Session, token: str) -> TicketView:
     """Mark the link used and return what the door needs to see."""
     claims = _decrypt(token)
@@ -191,6 +218,7 @@ def consume(session: Session, token: str) -> TicketView:
         starts_at=event.starts_at if event else booking.booked_at,
         tickets=booking.tickets,
         status=booking.status,
+        admitted=True,
     )
 
 

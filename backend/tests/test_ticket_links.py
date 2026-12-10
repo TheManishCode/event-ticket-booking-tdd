@@ -93,6 +93,27 @@ def booking(client: TestClient, admin_headers: dict, user_headers: dict) -> dict
     ).json()
 
 
+def test_reading_the_pass_does_not_spend_it(
+    client: TestClient, user_headers: dict, booking: dict, link_keys
+) -> None:
+    """A chat app unfurls a pasted link with a GET. That must not burn the ticket."""
+    token = client.post(
+        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
+    ).json()["token"]
+
+    for _ in range(3):
+        shown = client.get(f"/api/tickets/{token}")
+        assert shown.status_code == 200
+        assert shown.json()["admitted"] is False
+
+    admitted = client.post(f"/api/tickets/{token}/admit")
+    assert admitted.status_code == 200
+    assert admitted.json()["admitted"] is True
+
+    after = client.get(f"/api/tickets/{token}")
+    assert after.json()["admitted"] is True
+
+
 def test_an_owner_can_issue_a_link_and_it_resolves_to_the_booking(
     client: TestClient, user_headers: dict, booking: dict, link_keys
 ) -> None:
@@ -172,8 +193,8 @@ def test_a_link_can_only_be_used_once(
         f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
     ).json()["token"]
 
-    assert client.get(f"/api/tickets/{token}").status_code == 200
-    second = client.get(f"/api/tickets/{token}")
+    assert client.post(f"/api/tickets/{token}/admit").status_code == 200
+    second = client.post(f"/api/tickets/{token}/admit")
 
     assert second.status_code == 410
     assert second.json()["error"]["code"] == "ticket_link_used"

@@ -5,19 +5,23 @@ import type { TicketView } from '../api/types'
 import { formatDateTime } from '../lib/rules'
 
 /**
- * The public side of an admission link. Opening it is what uses it up, so the
- * page states that plainly: a link that has been opened once will not open again.
+ * The public side of an admission link.
+ *
+ * Opening the page only reads the pass. Spending it is a separate, deliberate
+ * action, because a link pasted into a chat is fetched by that chat's preview
+ * before anyone taps it, and a preview must not cost somebody their seat.
  */
 export function Ticket() {
   const { token = '' } = useParams()
   const [ticket, setTicket] = useState<TicketView | null>(null)
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [loading, setLoading] = useState(true)
+  const [admitting, setAdmitting] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     api
-      .redeemTicket(token)
+      .describeTicket(token)
       .then((result) => !cancelled && setTicket(result))
       .catch((err: unknown) => {
         if (cancelled) return
@@ -32,6 +36,22 @@ export function Ticket() {
       cancelled = true
     }
   }, [token])
+
+  async function admit() {
+    setAdmitting(true)
+    setError(null)
+    try {
+      setTicket(await api.admitTicket(token))
+    } catch (err) {
+      const apiError = err instanceof ApiError ? err : null
+      setError({
+        code: apiError?.code ?? 'ticket_link_invalid',
+        message: apiError?.message ?? 'That link could not be used.',
+      })
+    } finally {
+      setAdmitting(false)
+    }
+  }
 
   return (
     <section className="mx-auto max-w-md">
@@ -55,7 +75,9 @@ export function Ticket() {
       {ticket && (
         <article className="mt-4 rounded-card border border-line bg-surface">
           <div className="p-5">
-            <p className="text-xs font-medium uppercase tracking-[0.08em] text-accent">Admitted</p>
+            <p className="text-xs font-medium uppercase tracking-[0.08em] text-accent">
+              {ticket.admitted ? 'Admitted' : 'Ready to admit'}
+            </p>
             <h2 className="mt-1 text-lg font-semibold">{ticket.event_name}</h2>
             <p className="mt-1 text-sm text-muted">
               {ticket.venue} · {formatDateTime(ticket.starts_at)}
@@ -71,9 +93,23 @@ export function Ticket() {
               </div>
             </dl>
           </div>
-          <p className="stub-edge px-5 py-3 text-xs text-muted">
-            This link is single use. Reloading it will not admit you again.
-          </p>
+          {ticket.admitted ? (
+            <p className="stub-edge px-5 py-3 text-xs text-muted">
+              This link has been used and will not admit anyone again.
+            </p>
+          ) : (
+            <div className="stub-edge flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <p className="text-xs text-muted">Showing this page does not use the link.</p>
+              <button
+                type="button"
+                onClick={admit}
+                disabled={admitting}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:bg-line-strong disabled:text-ink-soft"
+              >
+                {admitting ? 'Admitting…' : 'Use this ticket'}
+              </button>
+            </div>
+          )}
         </article>
       )}
     </section>

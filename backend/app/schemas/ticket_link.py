@@ -18,3 +18,4 @@ class TicketViewResponse(BaseModel):
     starts_at: datetime
     tickets: int
     status: str
+    admitted: bool = False
