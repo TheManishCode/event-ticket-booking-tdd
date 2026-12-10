@@ -38,6 +38,7 @@ All checks passed!
 | `test_availability_invariant.py` | 11 | every path that moves seats leaves `available + held + booked == total`, and an autouse fixture checks every event after every test in the suite |
 | `test_spa_serving.py` | 7 | one origin: the app is served at the root and on client-side routes, assets keep their content type, an API route still wins, an unknown API path answers JSON, a traversal is refused, and no build means no page |
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
+| `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
 | `test_seed.py` | 1 | every demo account in this README can register and sign in through the API |
 
 ## Frontend

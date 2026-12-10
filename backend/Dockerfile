@@ -25,13 +25,15 @@ RUN groupadd --system app && useradd --system --gid app --home-dir /app --shell 
 
 WORKDIR /app
 
-COPY requirements.txt ./
+# The build context is the repository root, because the frontend stage needs
+# `frontend/`. Every path in this stage is therefore root-relative too.
+COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=app:app alembic.ini ./
-COPY --chown=app:app alembic ./alembic
-COPY --chown=app:app app ./app
-COPY --chown=app:app scripts ./scripts
+COPY --chown=app:app backend/alembic.ini ./
+COPY --chown=app:app backend/alembic ./alembic
+COPY --chown=app:app backend/app ./app
+COPY --chown=app:app backend/scripts ./scripts
 COPY --from=frontend --chown=app:app /build/dist ./static
 
 USER app
