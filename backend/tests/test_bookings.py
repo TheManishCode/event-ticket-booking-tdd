@@ -75,7 +75,23 @@ def test_booking_more_tickets_than_available_is_refused_and_changes_nothing(
     assert client.get(f"/api/events/{event['id']}").json()["seats_available"] == 10
 
 
-def test_booking_a_past_event_is_refused(client: TestClient, admin_headers: dict, user_headers: dict) -> None:
+def _age(db_session, event_id: str) -> None:
+    """Move an event's start into the past, which is what time does."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.event import Event
+
+    row = db_session.get(Event, __import__("uuid").UUID(event_id))
+    row.starts_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+    db_session.expire_all()
+
+
+def test_booking_a_past_event_is_refused(
+    client: TestClient, admin_headers: dict, user_headers: dict, db_session
+) -> None:
+    # An event reaches the past by time passing, not by being created there, which
+    # the API now refuses: age the row the way it really happens.
     past = client.post(
         "/api/events",
         json={
@@ -83,12 +99,13 @@ def test_booking_a_past_event_is_refused(client: TestClient, admin_headers: dict
             "name": "Gone",
             "venue": "Mysuru",
             "category": "theatre",
-            "starts_at": "2020-01-01T10:00:00+00:00",
+            "starts_at": "2035-01-01T10:00:00+00:00",
             "ticket_price": "100.00",
             "seats_total": 5,
         },
         headers=admin_headers,
     ).json()
+    _age(db_session, past["id"])
 
     response = client.post(f"/api/events/{past['id']}/book", json={"tickets": 1}, headers=user_headers)
 
@@ -168,7 +185,7 @@ def test_a_booking_cannot_be_cancelled_twice(client: TestClient, user_headers: d
 
 
 def test_a_booking_cannot_be_cancelled_after_the_event_starts(
-    client: TestClient, admin_headers: dict, user_headers: dict
+    client: TestClient, admin_headers: dict, user_headers: dict, db_session
 ) -> None:
     soon = client.post(
         "/api/events",
@@ -184,11 +201,7 @@ def test_a_booking_cannot_be_cancelled_after_the_event_starts(
         headers=admin_headers,
     ).json()
     booking = client.post(f"/api/events/{soon['id']}/book", json={"tickets": 1}, headers=user_headers).json()
-    client.put(
-        f"/api/events/{soon['id']}",
-        json={"starts_at": "2020-01-01T10:00:00+00:00"},
-        headers=admin_headers,
-    )
+    _age(db_session, soon["id"])
 
     response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers)
 

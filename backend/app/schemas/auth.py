@@ -2,7 +2,7 @@
 
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 # NIST SP 800-63B-4: fifteen characters for a single-factor password, and no
 # composition rules beyond that length.
@@ -10,14 +10,23 @@ MINIMUM_PASSWORD_LENGTH = 15
 MAXIMUM_PASSWORD_LENGTH = 128
 
 
+def _trimmed_email(value: object) -> object:
+    """An email pasted with a space around it is the same email."""
+    return value.strip() if isinstance(value, str) else value
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH)
+
+    _email_is_trimmed = field_validator("email", mode="before")(_trimmed_email)
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+    _email_is_trimmed = field_validator("email", mode="before")(_trimmed_email)
 
 
 class RefreshRequest(BaseModel):

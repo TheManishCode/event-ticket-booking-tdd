@@ -22,6 +22,14 @@ def list_events(session: Session = Depends(get_session)) -> list[Event]:
     return event_service.list_upcoming(session)
 
 
+def _filter(value: str | None) -> str | None:
+    """A blank filter, trimmed and ignored."""
+    if value is None:
+        return None
+    trimmed = value.strip()
+    return trimmed or None
+
+
 @router.get("/search", response_model=list[EventResponse])
 def search_events(
     name: str | None = Query(default=None, max_length=200),
@@ -34,10 +42,12 @@ def search_events(
     only_upcoming: bool = True,
     session: Session = Depends(get_session),
 ) -> list[Event]:
+    # A search box someone typed a space into is an empty search box, not a
+    # search for a space: a filter that is blank after trimming is no filter.
     return event_service.search(
         session,
-        name=name,
-        venue=venue,
+        name=_filter(name),
+        venue=_filter(venue),
         category=category,
         date_from=date_from,
         date_to=date_to,

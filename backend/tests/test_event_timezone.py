@@ -2,8 +2,6 @@
 
 from fastapi.testclient import TestClient
 
-from tests.test_events import admin_headers  # noqa: F401 - imported so pytest sees the fixture
-
 
 def _payload(**overrides) -> dict:
     body = {

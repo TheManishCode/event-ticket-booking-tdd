@@ -1,10 +1,9 @@
 """Event request and response models."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal
-
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
@@ -12,6 +11,25 @@ from pydantic import BaseModel, Field, field_validator
 Category = Literal["concert", "conference", "sports", "theatre", "other"]
 
 DEFAULT_TIMEZONE = "Asia/Kolkata"
+
+
+def _stripped(value: object) -> object:
+    """Text as it was meant, without the spaces around it.
+
+    A field of nothing but spaces is empty once trimmed, which then fails the
+    field's own length rule: "   " is not an event name.
+    """
+    return value.strip() if isinstance(value, str) else value
+
+
+def _in_the_future(value: datetime | None) -> datetime | None:
+    """An event that has already started cannot be created or moved there."""
+    if value is None:
+        return None
+    moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if moment <= datetime.now(timezone.utc):
+        raise ValueError("That time has already passed.")
+    return value
 
 
 def _known_zone(value: str | None) -> str | None:
@@ -37,6 +55,8 @@ class EventCreate(BaseModel):
     seats_total: int = Field(gt=0, le=1_000_000)
 
     _zone_is_known = field_validator("timezone")(_known_zone)
+    _text_is_trimmed = field_validator("event_code", "name", "venue", mode="before")(_stripped)
+    _starts_in_the_future = field_validator("starts_at")(_in_the_future)
 
 
 class EventUpdate(BaseModel):
@@ -50,6 +70,8 @@ class EventUpdate(BaseModel):
     seats_total: int | None = Field(default=None, gt=0, le=1_000_000)
 
     _zone_is_known = field_validator("timezone")(_known_zone)
+    _text_is_trimmed = field_validator("event_code", "name", "venue", mode="before")(_stripped)
+    _starts_in_the_future = field_validator("starts_at")(_in_the_future)
 
 
 class AddSeatsRequest(BaseModel):

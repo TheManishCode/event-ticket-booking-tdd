@@ -65,6 +65,8 @@ def _field_message(error: dict) -> str:
         return _FIELD_MESSAGES["missing"]
     if kind == "string_too_short":
         minimum = ctx.get("min_length")
+        if minimum == 1:
+            return "This is required."
         return f"Use at least {minimum} characters." if minimum else _FIELD_MESSAGES[kind]
     if kind == "string_too_long":
         maximum = ctx.get("max_length")

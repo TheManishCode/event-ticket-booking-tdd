@@ -113,13 +113,30 @@ def test_admin_can_delete_an_event(client: TestClient, admin_headers: dict) -> N
     assert response.status_code == 204
 
 
-def test_listing_returns_only_upcoming_events(client: TestClient, admin_headers: dict) -> None:
+def test_listing_returns_only_upcoming_events(
+    client: TestClient, admin_headers: dict, db_session
+) -> None:
     client.post("/api/events", json=event_payload(), headers=admin_headers)
-    client.post(
-        "/api/events",
-        json=event_payload(event_code="PAST-1", name="Past", starts_at="2020-01-01T10:00:00+00:00"),
-        headers=admin_headers,
+    # An event becomes past by time passing, not by being created in the past,
+    # which the API now refuses: seed the row the way it really arises.
+    from datetime import datetime, timedelta, timezone
+
+    from app.repositories import event_repository
+
+    admin = db_session.query(User).filter(User.email == "admin@example.com").one()
+    event_repository.create(
+        db_session,
+        event_code="PAST-1",
+        name="Past",
+        venue="Bengaluru",
+        timezone="Asia/Kolkata",
+        category="concert",
+        starts_at=datetime.now(timezone.utc) - timedelta(days=1),
+        ticket_price=100,
+        seats_total=10,
+        created_by=admin.id,
     )
+    db_session.commit()
 
     response = client.get("/api/events")
 
