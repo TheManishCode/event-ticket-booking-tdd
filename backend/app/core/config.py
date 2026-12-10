@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
+    # Off by default: the assessed booking behaviour is unaffected unless this is on.
+    hold_enabled: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -111,7 +111,7 @@ def test_confirming_a_hold_creates_the_booking_at_the_price_shown(hold_client: T
 
     confirmed = hold_client.post(f"/api/holds/{hold['id']}/confirm", headers=user_headers)
 
-    assert confirmed.status_code == 200
+    assert confirmed.status_code == 201
     booking = confirmed.json()
     assert booking["tickets"] == 2
     assert booking["total_price"] == "1000.00"

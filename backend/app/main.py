@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import install_log_redaction
-from app.routers import auth, bookings, events
+from app.routers import auth, bookings, events, holds
 
 
 def create_app() -> FastAPI:
@@ -35,6 +35,8 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(events.router)
     app.include_router(bookings.router)
+    if settings.hold_enabled:
+        app.include_router(holds.router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:
