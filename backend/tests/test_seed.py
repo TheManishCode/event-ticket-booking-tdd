@@ -9,6 +9,8 @@ purpose.
 """
 
 import logging
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.security import hash_password, verify_password
+from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
 from scripts import seed
 
@@ -134,3 +137,21 @@ def test_a_matching_password_produces_no_mismatch_warning(seed_into, caplog) -> 
     assert not [
         r for r in caplog.records if r.getMessage().startswith("seed_password_mismatch")
     ]
+
+
+def test_seeded_events_start_at_an_evening_hour_in_the_venues_timezone(
+    seed_into, monkeypatch
+) -> None:
+    """A demo concert at 1:26 in the morning is what deriving the start from "now" cost."""
+    monkeypatch.setenv("SEED_ADMIN_EMAIL", "ops@example.com")
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "the-documented-operator-password")
+
+    assert seed.main() == 0
+
+    seed_into.expire_all()
+    events = seed_into.scalars(select(Event)).all()
+    assert events
+    for event in events:
+        local = event.starts_at.astimezone(ZoneInfo("Asia/Kolkata"))
+        assert (local.hour, local.minute) == (19, 30), f"{event.event_code} starts at {local}"
+        assert event.starts_at > datetime.now(timezone.utc), f"{event.event_code} is in the past"

@@ -2,10 +2,20 @@ import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
-const auth = { user: null as { id: string; email: string; role: 'user' | 'admin' } | null }
+const auth = {
+  user: null as { id: string; email: string; role: 'user' | 'admin' } | null,
+  restoring: false,
+}
 
 vi.mock('./auth/AuthContext', () => ({
-  useAuth: () => ({ user: auth.user, signIn: vi.fn(), signUp: vi.fn(), signOut: vi.fn() }),
+  useAuth: () => ({
+    user: auth.user,
+    restoring: auth.restoring,
+    sessionEnded: false,
+    signIn: vi.fn(),
+    signUp: vi.fn(),
+    signOut: vi.fn(),
+  }),
 }))
 
 vi.mock('./api/client', () => ({
@@ -21,10 +31,10 @@ vi.mock('./api/client', () => ({
 
 import App from './App'
 
-async function renderApp() {
+async function renderApp(path = '/') {
   await act(async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>,
     )
@@ -54,5 +64,33 @@ describe('the navigation', () => {
     await renderApp()
 
     expect(screen.queryAllByRole('link', { name: /bookings/i })).toHaveLength(0)
+  })
+})
+
+describe('a page that needs a session, opened by a returning customer', () => {
+  it('waits for the session to be restored instead of bouncing to the sign-in form', async () => {
+    // The hard load a bookmark makes: no user yet, and the refresh has not answered.
+    auth.user = null
+    auth.restoring = true
+    await renderApp('/bookings')
+
+    expect(screen.getByRole('status')).toHaveTextContent(/restoring your session/i)
+    expect(screen.queryByRole('heading', { name: /sign in/i })).not.toBeInTheDocument()
+  })
+
+  it('shows My bookings once the restored session arrives', async () => {
+    auth.user = { id: 'u1', email: 'asha@kata.dev', role: 'user' }
+    auth.restoring = false
+    await renderApp('/bookings')
+
+    expect(await screen.findByRole('heading', { name: /my bookings/i })).toBeInTheDocument()
+  })
+
+  it('still sends a visitor with no session to the sign-in form', async () => {
+    auth.user = null
+    auth.restoring = false
+    await renderApp('/bookings')
+
+    expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument()
   })
 })

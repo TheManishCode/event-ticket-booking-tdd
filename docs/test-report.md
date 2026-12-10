@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-218 passed
+224 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-218 tests. What they cover, by file:
+224 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -36,19 +36,19 @@ All checks passed!
 | `test_security.py` | 24 | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
 | `test_sessions.py` | 10 | tokens carry their session id, logout ends the access token at once, logout works from the refresh token alone, one device signing out leaves another signed in, a rotated refresh token works once, a replay is refused and ends the session, rotation extends the refresh life, a token with no session id is refused, the refresh cookie carries HttpOnly, a /api/auth path, SameSite=Lax and no Domain, and it is Secure once the environment is production |
 | `test_availability_invariant.py` | 11 | every path that moves seats leaves `available + held + booked == total`, and an autouse fixture checks every event after every test in the suite |
-| `test_spa_serving.py` | 7 | one origin: the app is served at the root and on client-side routes, assets keep their content type, an API route still wins, an unknown API path answers JSON, a traversal is refused, and no build means no page |
+| `test_spa_serving.py` | 13 | one origin: the app is served at the root and on client-side routes, assets keep their content type, an API route still wins, an unknown API path answers JSON, a traversal is refused, no build means no page, `/health` reaches the health handler instead of the shell, a hold route answers as the API, `/docs`, `/redoc` and `/openapi.json` are absent rather than answered by the shell once the docs are closed, and a client that did not ask for HTML is not handed a page |
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
 | `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
 | `test_login_throttle.py` | 5 | eleven wrong passwords do not lock the account, the correct password still signs in after forty failures from one address, a correct password is never reported as incorrect, a refusal names the wait and the header carries the same number, and the account itself is never the key a refusal is built from |
 | `test_admin_actions.py` | 12 | a customer cannot cancel after the start, an administrator can and the seat returns, the action names the administrator and records whether the event had started, a customer calling the admin endpoint is refused, a second cancel returns the seats once, a broken count is repaired and logged, a consistent event needs no repair, a repair refuses when the rows contradict each other with a message that says which direction and by how much, the booking list answers what happened to each booking, a customer cancel is not attributed to an administrator, and the list is admin-only |
-| `test_seed.py` | 6 | every demo account in this README can register and sign in through the API, a fresh seed reports which accounts it created, a second run reports them kept, an existing account whose password differs from the documented one is reported with its email and left alone rather than silently reset, the same for the administrator, and a matching password raises no warning |
+| `test_seed.py` | 7 | every demo account in this README can register and sign in through the API, a fresh seed reports which accounts it created, a second run reports them kept, an existing account whose password differs from the documented one is reported with its email and left alone rather than silently reset, the same for the administrator, a matching password raises no warning, and every seeded event starts at 19:30 in the venues' timezone rather than at whatever hour the seed ran |
 
 ## Frontend
 
 ```
 $ cd frontend && npm test -- --run
- Test Files  11 passed (11)
-      Tests  49 passed (49)
+ Test Files  14 passed (14)
+      Tests  67 passed (67)
 
 $ npm run build
 ✓ built in 261ms

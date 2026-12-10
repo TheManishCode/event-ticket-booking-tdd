@@ -39,10 +39,14 @@ export function AuthProvider({
   // One refresh at a time per tab: a second caller joins the one in flight rather
   // than asking again, which is the other half of not tripping the replay rule.
   const inFlight = useRef<Promise<string | null> | null>(null)
+  // Whether this tab ever had a session. A failed bootstrap refresh on a cold
+  // visit is not a session that ended, and must not be reported as one.
+  const hadSession = useRef(false)
 
   const adopt = useCallback((session: AuthResponse) => {
     setToken(session.access_token)
     setUser(session.user)
+    hadSession.current = true
     setSessionEnded(false)
     if (timer.current) window.clearTimeout(timer.current)
     const delay = Math.max(session.expires_in - REFRESH_LEAD_SECONDS, 30) * 1000
@@ -54,7 +58,11 @@ export function AuthProvider({
   const endSession = useCallback(() => {
     setToken(null)
     setUser(null)
-    setSessionEnded(true)
+    // Only a session this tab actually had can end. A first visit has nothing to
+    // explain, and telling a stranger their session ended is a lie on the first
+    // screen they see.
+    setSessionEnded(hadSession.current)
+    hadSession.current = false
     if (timer.current) window.clearTimeout(timer.current)
   }, [])
 
@@ -119,6 +127,7 @@ export function AuthProvider({
       signOut() {
         setToken(null)
         setUser(null)
+        hadSession.current = false
         setSessionEnded(false)
         if (timer.current) window.clearTimeout(timer.current)
         // Best effort: the cookie is cleared by the server, and a failure here must

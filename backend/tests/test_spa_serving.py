@@ -88,3 +88,59 @@ def test_nothing_is_served_when_no_build_is_configured(client: TestClient) -> No
     response = client.get("/bookings")
 
     assert response.status_code == 404
+
+
+def test_health_is_the_health_handler_not_the_app_shell(spa_client: TestClient) -> None:
+    """/health is registered after the routers, so it is the catch-all's first victim."""
+    response = spa_client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert "text/html" not in response.headers["content-type"]
+
+
+def test_a_hold_route_answers_as_the_api_not_as_a_missing_endpoint(spa_client: TestClient) -> None:
+    """The hold router is included last, and the shell must not swallow it."""
+    response = spa_client.get("/api/holds/00000000-0000-0000-0000-000000000000")
+
+    assert response.status_code != 200
+    assert response.json()["error"]["code"] != "NOT_FOUND", "the hold route never ran"
+    assert "text/html" not in response.headers["content-type"]
+
+
+@pytest.fixture
+def production_spa_client(dist: pathlib.Path, db_session, monkeypatch) -> TestClient:
+    """A production process with a build: the docs are off, and the shell must not cover for them."""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("JWT_SECRET", "a-production-signing-key-that-is-long-enough-123456")
+    monkeypatch.setenv("TICKET_LINK_KEY", "a-production-ticket-link-key-1234567890")
+    monkeypatch.setenv("SEED_ADMIN_EMAIL", "")
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "")
+    get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "frontend_dist", str(dist))
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_closed_docs_are_absent_rather_than_answered_by_the_shell(
+    production_spa_client: TestClient, path: str
+) -> None:
+    """A closed docs route that returns the app shell looks like the docs being served."""
+    response = production_spa_client.get(path)
+
+    assert response.status_code == 404
+    assert "text/html" not in response.headers["content-type"]
+
+
+def test_the_shell_is_not_served_to_a_client_that_did_not_ask_for_html(
+    spa_client: TestClient,
+) -> None:
+    response = spa_client.get("/bookings", headers={"Accept": "application/json"})
+
+    assert response.status_code == 404
+    assert "text/html" not in response.headers["content-type"]

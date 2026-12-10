@@ -49,6 +49,25 @@ describe('restoring a session on load', () => {
     expect(init.body).toBeUndefined()
   })
 
+  it('does not tell a first-time visitor their session ended', async () => {
+    // A cold visit has no cookie and nothing to restore. The events page is the
+    // first screen a stranger sees, and it must not open with an apology.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { code: 'INVALID_TOKEN', message: 'no' } }), {
+            status: 401,
+          }),
+      ),
+    )
+
+    renderApp()
+
+    expect(await screen.findByTestId('restoring')).toHaveTextContent('false')
+    expect(screen.getByTestId('ended')).toHaveTextContent('false')
+  })
+
   it('lands on signed out with an explanation when the session cannot be restored', async () => {
     const fetchMock = vi.fn(
       async () =>

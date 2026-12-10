@@ -36,7 +36,15 @@ def _check_seat_arithmetic() -> None:
     logging.getLogger("app.reconcile").info("seats_checked mismatched_events=%s", len(mismatches))
 
 
-def _serve_frontend(app: FastAPI, dist: str) -> None:
+def _not_found() -> JSONResponse:
+    """The API's own 404, in the same shape every other error uses."""
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"code": "NOT_FOUND", "message": "That endpoint does not exist."}},
+    )
+
+
+def _serve_frontend(app: FastAPI, dist: str, *, docs_served: bool) -> None:
     """Serve the built single-page app from this origin, after the API routes.
 
     One origin is what makes the session cookie first-party: a split origin puts
@@ -57,12 +65,18 @@ def _serve_frontend(app: FastAPI, dist: str) -> None:
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    async def spa(full_path: str):
+    async def spa(full_path: str, request: Request):
         if full_path.startswith("api/") or full_path == "api":
-            return JSONResponse(
-                status_code=404,
-                content={"error": {"code": "NOT_FOUND", "message": "That endpoint does not exist."}},
-            )
+            return _not_found()
+        # A closed docs route must be absent, not answered with the shell: the
+        # shell returning 200 for /docs reads as "the docs are still published".
+        if not docs_served and full_path.split("/")[0] in {"docs", "redoc", "openapi.json"}:
+            return _not_found()
+        # The shell is for a browser navigation. A client that asked for JSON is
+        # told the path does not exist instead of being handed a page.
+        accept = request.headers.get("accept", "")
+        if accept and "text/html" not in accept and "*/*" not in accept:
+            return _not_found()
         candidate = os.path.normpath(os.path.join(dist, full_path))
         # Anything that escapes the dist directory is not a file we serve.
         if full_path and candidate.startswith(os.path.abspath(dist)) and os.path.isfile(candidate):
@@ -136,13 +150,17 @@ def create_app() -> FastAPI:
     app.include_router(ticket_links.router)
     app.include_router(ask.router)
     app.include_router(admin.router)
-    _serve_frontend(app, settings.frontend_dist)
     if settings.hold_enabled:
         app.include_router(holds.router)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:
         return {"status": "ok"}
+
+    # Registered last, after every route including /health and the optional hold
+    # router: FastAPI matches in registration order, so a catch-all registered
+    # earlier shadows every route added after it.
+    _serve_frontend(app, settings.frontend_dist, docs_served=docs)
 
     return app
 

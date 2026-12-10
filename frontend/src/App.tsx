@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { Admin } from './pages/Admin'
@@ -112,8 +113,30 @@ function Navigation() {
   )
 }
 
+/**
+ * A page that needs a session.
+ *
+ * The first thing the app does after a reload is ask the server to restore the
+ * session, and that takes a moment. Deciding before it resolves sends a signed-in
+ * customer to the sign-in form with their own email still in the header, which is
+ * what a bookmark to My bookings used to do. While restoring, say so and wait.
+ */
+function RequireSession({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
+  const { user, restoring } = useAuth()
+  if (restoring) {
+    return (
+      <p role="status" className="mx-auto mt-16 max-w-sm text-sm text-muted">
+        Restoring your session…
+      </p>
+    )
+  }
+  if (!user) return <Navigate to="/login" replace />
+  if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />
+  return <>{children}</>
+}
+
 export default function App() {
-  const { user, sessionEnded } = useAuth()
+  const { sessionEnded } = useAuth()
   return (
     <div className="min-h-screen">
       <Navigation />
@@ -134,8 +157,22 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/tickets/:token" element={<Ticket />} />
-          <Route path="/bookings" element={user ? <MyBookings /> : <Navigate to="/login" />} />
-          <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/" />} />
+          <Route
+            path="/bookings"
+            element={
+              <RequireSession>
+                <MyBookings />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RequireSession adminOnly>
+                <Admin />
+              </RequireSession>
+            }
+          />
         </Routes>
       </main>
     </div>

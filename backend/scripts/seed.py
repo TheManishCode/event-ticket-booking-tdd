@@ -20,6 +20,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
@@ -30,6 +31,23 @@ from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
 
 MINIMUM_PASSWORD_LENGTH = 15
+
+# The demo venues are in India, and a concert at 1:26 in the morning is the kind
+# of detail that makes the whole app look unfinished. The slot is fixed in the
+# venues' timezone and stored as UTC, so it does not move with the hour the seed
+# happens to run at, nor with the server's own timezone.
+DEMO_TIMEZONE = ZoneInfo("Asia/Kolkata")
+DEMO_START_HOUR = 19
+DEMO_START_MINUTE = 30
+
+
+def demo_start(now: datetime, days: int) -> datetime:
+    """The start time of a demo event that is ``days`` days away."""
+    local = now.astimezone(DEMO_TIMEZONE) + timedelta(days=days)
+    start = local.replace(
+        hour=DEMO_START_HOUR, minute=DEMO_START_MINUTE, second=0, microsecond=0
+    )
+    return start.astimezone(timezone.utc)
 
 
 def demo_credentials() -> list[tuple[str, str, str]]:
@@ -178,7 +196,7 @@ def main() -> int:
                     name=name,
                     venue=venue,
                     category=category,
-                    starts_at=now + timedelta(days=days),
+                    starts_at=demo_start(now, days),
                     ticket_price=Decimal(price),
                     seats_total=seats,
                     seats_available=seats,
