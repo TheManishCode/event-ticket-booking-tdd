@@ -54,11 +54,12 @@ class HoldReaper:
         while not self._stop.wait(self.interval_seconds):
             expired = self.run_once()
             if expired:
-                logger.info("hold reaper returned the seats of %s hold(s)", expired)
+                logger.info("reaper_pass expired=%s", expired)
 
     def start(self) -> None:
         if self._thread is not None:
             return
+        logger.info("reaper_started interval_seconds=%s", self.interval_seconds)
         self._thread = threading.Thread(target=self._loop, name="hold-reaper", daemon=True)
         self._thread.start()
 

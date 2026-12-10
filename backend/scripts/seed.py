@@ -16,6 +16,7 @@ The demo buyer is a development fixture for the screenshots and the walkthrough,
 and exists only under the same development gate.
 """
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -75,7 +76,9 @@ def _ensure_user(session, email: str, password: str, role: str) -> User:
 
 def main() -> int:
     """Seed development data. Returns 0 whether or not it wrote anything."""
+    logger = logging.getLogger("app.seed")
     if not environment_allows_seeding():
+        logger.info("seed_skipped reason=environment environment=%s", get_settings().environment)
         print(
             "seed: not run - ENVIRONMENT is "
             f"{get_settings().environment!r}, and demo data is development only."

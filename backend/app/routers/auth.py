@@ -1,5 +1,6 @@
 """Authentication endpoints."""
 
+import logging
 import time
 
 from fastapi import APIRouter, Depends, Request
@@ -94,6 +95,7 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
         address_failures.record_failure(address_key)
         wait = address_failures.retry_after(address_key)
         if wait:
+            logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
             raise AppError(*_THROTTLED, 429, headers={"Retry-After": str(wait)}) from None
         if delay:
             _pause(delay)

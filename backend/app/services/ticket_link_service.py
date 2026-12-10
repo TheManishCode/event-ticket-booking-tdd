@@ -13,6 +13,7 @@ keeps verifying links issued before the rotation until they expire.
 import base64
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -85,6 +86,9 @@ def _keyring() -> list[tuple[str, jwk.JWK]]:
             500,
         )
     return ring
+
+
+logger = logging.getLogger("app.ticket")
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -202,12 +206,18 @@ def _refuse_if_not_admittable(booking: Booking, event: Event | None) -> None:
     admission does not burn the link either.
     """
     if booking.status != STATUS_CONFIRMED:
+        logger.info(
+            "ticket_refused booking_id=%s reason=booking_cancelled status=%s",
+            booking.id,
+            booking.status,
+        )
         raise AppError(
             "booking_cancelled",
             "This booking was cancelled, so it cannot admit anyone.",
             409,
         )
     if event is not None and _as_utc(event.starts_at) <= _now():
+        logger.info("ticket_refused booking_id=%s reason=event_started", booking.id)
         raise AppError(
             "event_started",
             "This event has already started, so the ticket cannot be admitted.",

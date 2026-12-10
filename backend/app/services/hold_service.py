@@ -6,6 +6,7 @@ booking. What a hold adds is a deadline: if the holder does not confirm in time,
 the seats go back without anyone doing anything.
 """
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -25,6 +26,8 @@ from app.models.hold import (
 )
 from app.repositories import event_repository
 from app.services import ticket_limits
+
+logger = logging.getLogger("app.hold")
 
 
 def _ttl() -> timedelta:
@@ -59,6 +62,7 @@ def expire_due(session: Session, *, event_id: uuid.UUID | None = None, now: date
     for hold in expired:
         hold.status = STATUS_EXPIRED
         event_repository.return_seats(session, hold.event_id, hold.tickets)
+        logger.info("hold_expired hold_id=%s event_id=%s seats=%s", hold.id, hold.event_id, hold.tickets)
     if expired:
         session.flush()
     return len(expired)
@@ -136,14 +140,17 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
     session.refresh(hold)
 
     if hold.status == STATUS_EXPIRED:
+        logger.info("hold_confirm_refused hold_id=%s reason=expired", hold_id)
         raise AppError(
             "HOLD_EXPIRED",
             "That hold expired and the seats went back. Start again to reserve them.",
             409,
         )
     if hold.status == STATUS_CONFIRMED:
+        logger.info("hold_confirm_refused hold_id=%s reason=already_confirmed", hold_id)
         raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409)
     if hold.status == STATUS_RELEASED:
+        logger.info("hold_confirm_refused hold_id=%s reason=released", hold_id)
         raise AppError("HOLD_RELEASED", "Those seats were released, so the hold is closed.", 409)
 
     claimed = session.execute(
@@ -159,6 +166,7 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
     if claimed is None:
         # Someone else moved the hold between the read above and this statement.
         session.rollback()
+        logger.info("hold_confirm_refused hold_id=%s reason=not_open", hold_id)
         raise AppError("HOLD_NOT_OPEN", "That hold is no longer open. Refresh to see where it stands.", 409)
 
     event = session.get(Event, hold.event_id)

@@ -1,5 +1,6 @@
 """Booking rules: take seats atomically, cancel safely, keep the price paid."""
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -12,6 +13,8 @@ from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
 from app.repositories import booking_repository, event_repository
 from app.services import hold_service, ticket_limits
+
+logger = logging.getLogger("app.booking")
 
 
 def _now() -> datetime:
@@ -69,6 +72,13 @@ def book(
                 return existing
         raise
     session.refresh(booking)
+    logger.info(
+        "booking_created booking_id=%s event_id=%s tickets=%s total=%s",
+        booking.id,
+        booking.event_id,
+        booking.tickets,
+        booking.total_price,
+    )
     return booking
 
 

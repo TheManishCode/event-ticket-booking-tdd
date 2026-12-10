@@ -1,14 +1,16 @@
 """Application factory and the routes that do not belong to a domain router."""
 
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.core.http import SecurityHeadersMiddleware
-from app.core.logging import install_log_redaction
+from app.core.logging import configure_logging
 from app.core.reaper import HoldReaper
 from app.routers import ask, auth, bookings, events, holds, ticket_links
 
@@ -16,7 +18,15 @@ from app.routers import ask, auth, bookings, events, holds, ticket_links
 def create_app() -> FastAPI:
     settings = get_settings()
     settings.assert_startable()
-    install_log_redaction()
+    configure_logging()
+    logger = logging.getLogger("app")
+    logger.info(
+        "app_starting environment=%s docs=%s holds=%s reaper=%s",
+        settings.environment,
+        settings.docs_enabled,
+        settings.hold_enabled,
+        settings.reaper_enabled,
+    )
 
     # The schema is a map of every route and payload, so it is served only in
     # development: outside it /docs, /redoc and /openapi.json do not exist.
@@ -44,6 +54,14 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
     )
     app.add_exception_handler(AppError, app_error_handler)
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(request: Request, exc: Exception):
+        """A 500 leaves one line naming the route, and nothing about the caller."""
+        logger.exception("unhandled_error method=%s route=%s", request.method, request.url.path)
+        body = {"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong. Try again."}}
+        return JSONResponse(status_code=500, content=body)
+
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,

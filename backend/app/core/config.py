@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
     environment: str = "development"
+    # Empty means "decide from the environment": DEBUG in development, INFO
+    # everywhere else. An operator sets LOG_LEVEL to change it.
+    log_level: str = ""
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/booking"
     jwt_secret: str = DEVELOPMENT_SECRET
     jwt_algorithm: str = "HS256"
@@ -73,6 +76,13 @@ class Settings(BaseSettings):
     # network, Render's edge, a local reverse proxy. A public peer is never
     # trusted, so a header it sends cannot move it into another caller's budget.
     trusted_proxies: str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
+
+    @property
+    def resolved_log_level(self) -> str:
+        """What the process logs at when nothing else says otherwise."""
+        if self.log_level:
+            return self.log_level.upper()
+        return "DEBUG" if self.environment.lower() == "development" else "INFO"
 
     @property
     def docs_enabled(self) -> bool:
