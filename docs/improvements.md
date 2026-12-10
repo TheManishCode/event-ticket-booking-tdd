@@ -50,6 +50,8 @@ Entries are in the order I hit them.
 | 36 | At 360px the three search filters sat in a fixed-width row and pushed the page into horizontal scroll. | Applied | The filter row wraps and the inputs go full width below `sm`. Verified at 360 and 320 with zero horizontal overflow, and the screenshot is in `docs/screenshots/10-events-360.png`. |
 | 37 | A failed booking request shows the server's message in the dialog and leaves it open, which is right, but there is no retry button. | Deferred | The user can press Confirm again, which is the same action. A dedicated retry adds nothing and the failure text already says what to change. |
 
+| 38 | Holds needed expiry enforced without depending on a scheduler, and a scheduler for holds nobody returns to. | Applied | Both: every hold endpoint expires what it can see, and `scripts/reap_holds.py` sweeps the rest. A scheduler-only design is wrong whenever it is down; lazy-only strands seats until someone touches that event. |
+
 ## What would matter in production, and what is only interesting
 
 The deferred rows split cleanly. If this ever ran for real users, these are the

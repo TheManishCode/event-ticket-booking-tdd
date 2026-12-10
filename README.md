@@ -170,6 +170,23 @@ Decisions, tradeoffs and everything deliberately deferred are in
 [`docs/improvements.md`](docs/improvements.md), which also separates the items
 that would matter in a production version from the ones that are only interesting.
 
+## Optional: hold-then-confirm reservations
+
+The assessed booking flow is unchanged by default. A hold-then-confirm flow is
+available behind a flag, because it is the pattern real seat-selling systems use
+when payment sits between choosing a seat and paying for it:
+
+```bash
+HOLD_ENABLED=true docker compose up --build
+```
+
+With the flag on, `POST /api/events/{id}/hold` reserves seats for ten minutes,
+`POST /api/holds/{id}/confirm` turns the hold into a booking at the price the
+holder was shown, and `POST /api/holds/{id}/release` gives the seats back. Expiry
+is enforced on every hold endpoint and swept by `python -m scripts.reap_holds`.
+The reasoning, the cost and when I would run it are in
+[`docs/design-notes.md`](docs/design-notes.md).
+
 ## Layout
 
 ```
@@ -183,7 +200,7 @@ frontend/
   src/lib/        booking rules shared by the components
   src/components/ event card, booking dialog, booking list
   src/pages/      events, bookings, sign in, register, admin
-docs/             test report, improvement log, screenshots
+docs/             test report, design notes, improvement log, screenshots
 prompts/          the AI sessions used on this assessment
 ```
 
