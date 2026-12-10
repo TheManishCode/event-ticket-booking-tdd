@@ -234,7 +234,7 @@ export function BookingDialog({ event, onClose, onBooked }: Props) {
                 </div>
               </dl>
               <p
-                className={`mt-3 rounded-lg px-3 py-2 text-sm ${expired ? 'bg-danger-soft text-danger' : 'bg-accent-soft text-accent-strong'}`}
+                className={`mt-3 rounded-lg px-3 py-2 text-sm ${expired ? 'bg-line/50 text-ink' : 'bg-accent-soft text-accent-strong'}`}
                 role="status"
                 aria-live="polite"
                 data-testid="hold-clock"
