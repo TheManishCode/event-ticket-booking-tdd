@@ -86,6 +86,23 @@ Entries are in the order I hit them.
 | 65 | A stored seat count that no longer matched its rows could be detected at startup but not fixed, and the two situations an administrator would face are not the same: a number that drifted can be recomputed, while rows that contradict each other cannot. | Applied | `POST /api/admin/events/{id}/reconcile` recomputes availability as total minus held minus confirmed and applies it, writing a `seats_reconciled` change log entry with the before and after. When the recomputed number is negative or above the total, the rows disagree with themselves, so it refuses with `SEATS_DISAGREE` in plain words that say nothing was changed and an administrator needs to look at the bookings, logs `seats_repair_refused` at error with every number, and leaves the stored value alone. Tests: a count broken by a hand-deleted booking is repaired and logged, a consistent event reports `changed: false`, and a corrupted total is refused with the error line, the plain-words message and the stored value unchanged. |
 | 66 | The admin page managed events but not the thing an organiser is actually asked about: what happened to a customer's booking. A support conversation had no answer inside the product, and a no-show's seat could not be returned by the person entitled to return it. | Applied | `GET /api/admin/events/{id}/bookings` returns every booking for an event with the customer's email, tickets, total, status, when it was booked, when it was cancelled, who cancelled it (the administrator's email, or nothing when the customer cancelled), and when its ticket was admitted. The admin page opens that as a panel per event with a reason field, a cancel action that is disabled until a reason is typed, and a Check seats button. Check seats reports the three outcomes as three different things: repaired with the before and after, already consistent, or the server's refusal in words that say which direction and by how much. There is no path on the admin page that creates a booking for a customer: managing someone else's booking and making one are different powers. Tests: the list answers all five facts, a customer cancel is not attributed to an administrator, the endpoint is admin-only, the refusal message carries direction and magnitude, and six component tests cover the rows, the reason requirement, the cancel call, and the three check-seats outcomes. |
 
+## One reported finding that was not a defect
+
+An outside audit reported an account lockout: eleven wrong passwords, then the
+correct password refused for at least fourteen minutes, every answer
+`INVALID_CREDENTIALS`. No build of this repository ever produced that. The audit
+was testing on a throwaway account it had registered itself, and a cleanup sweep
+deleted that account while the test was still running. A deleted account answers
+`INVALID_CREDENTIALS` to a correct password for as long as anyone keeps trying,
+which is exactly what was seen, and the successful sign-ins just before it were a
+different account from the same address.
+
+The lesson is worth keeping: an observation from outside is only as good as the
+account it was made on, and a test that depends on an account someone else can
+delete is not repeatable. The finding was still useful, because it forced the
+throttle to say how long a refusal lasts and to prove that a correct password is
+never reported as incorrect, which rows 67 and 68 cover.
+
 ## What would matter in production, and what is only interesting
 
 The deferred rows split cleanly. If this ever ran for real users, these are the
