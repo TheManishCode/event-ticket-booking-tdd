@@ -45,7 +45,7 @@ export function Events() {
           <h1 className="text-2xl font-semibold">Upcoming events</h1>
           <p className="text-sm text-slate-600">Search by name, venue or category, then book a seat.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           {FILTERS.map((field) => (
             <input
               key={field}
@@ -53,7 +53,7 @@ export function Events() {
               placeholder={field}
               value={filters[field] ?? ''}
               onChange={(e) => setFilters((current) => ({ ...current, [field]: e.target.value }))}
-              className="w-36 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-36"
             />
           ))}
         </div>
