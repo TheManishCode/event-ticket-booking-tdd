@@ -102,6 +102,18 @@ export const api = {
   refresh: () =>
     request<import('./types').AuthResponse>('/api/auth/refresh', { method: 'POST' }, false),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }, false),
+  // The server answers the same whether or not the address has an account, so the
+  // page can say one thing and mean it.
+  requestPasswordReset: (email: string) =>
+    request<{ status: string }>('/api/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  confirmPasswordReset: (token: string, password: string) =>
+    request<void>('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    }),
   listEvents: () => request<import('./types').Event[]>('/api/events'),
   searchEvents: (params: Record<string, string>) =>
     request<import('./types').Event[]>(`/api/events/search?${new URLSearchParams(params)}`),

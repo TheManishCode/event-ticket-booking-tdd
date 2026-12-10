@@ -3,9 +3,11 @@ import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { Admin } from './pages/Admin'
 import { Events } from './pages/Events'
+import { ForgotPassword } from './pages/ForgotPassword'
 import { Login } from './pages/Login'
 import { MyBookings } from './pages/MyBookings'
 import { Register } from './pages/Register'
+import { ResetPassword } from './pages/ResetPassword'
 import { Ticket } from './pages/Ticket'
 
 function navClass({ isActive }: { isActive: boolean }) {
@@ -180,6 +182,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Events />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset" element={<ResetPassword />} />
           <Route path="/register" element={<Register />} />
           <Route path="/tickets/:token" element={<Ticket />} />
           <Route
