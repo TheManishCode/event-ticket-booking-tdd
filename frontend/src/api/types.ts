@@ -4,6 +4,17 @@ export interface User {
   id: string
   email: string
   role: Role
+  /** Whether a second factor is on for this account. */
+  mfa_enabled: boolean
+}
+
+/**
+ * What a correct password buys on an account with two-step on: a receipt, not a
+ * session. There is deliberately no access token here.
+ */
+export interface MfaChallenge {
+  mfa_required: true
+  challenge_token: string
 }
 
 export interface AuthResponse {

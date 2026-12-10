@@ -7,6 +7,12 @@ import {
   type RefreshCoordinator,
 } from './refreshLeader'
 
+/** Whether a sign-in finished, or still owes a second factor. */
+export interface SignInOutcome {
+  mfaRequired: boolean
+  challengeToken: string
+}
+
 interface AuthState {
   user: User | null
   /** True once a session that existed has ended, so the UI can say why. */
@@ -15,7 +21,12 @@ interface AuthState {
   restoring: boolean
   /** True when signing out did not reach the server, so the session is still live. */
   signOutFailed: boolean
-  signIn: (email: string, password: string) => Promise<void>
+  /**
+   * Sign in. A correct password on an account with two-step on does not sign in
+   * yet: it comes back with a receipt, and the second factor finishes the job.
+   */
+  signIn: (email: string, password: string) => Promise<SignInOutcome>
+  signInSecondFactor: (challengeToken: string, code: string) => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => void
 }
@@ -122,11 +133,22 @@ export function AuthProvider({
       restoring,
       signOutFailed,
       async signIn(email, password) {
-        adopt(await api.login(email, password))
+        const result = await api.login(email, password)
+        if ('mfa_required' in result) {
+          return { mfaRequired: true, challengeToken: result.challenge_token }
+        }
+        adopt(result)
+        return { mfaRequired: false, challengeToken: '' }
+      },
+      async signInSecondFactor(challengeToken, code) {
+        adopt(await api.mfaChallenge(challengeToken, code))
       },
       async signUp(email, password) {
         await api.register(email, password)
-        adopt(await api.login(email, password))
+        const result = await api.login(email, password)
+        // A brand new account has no second factor, so this is a session; the
+        // check is here so the type stays honest rather than being asserted away.
+        if (!('mfa_required' in result)) adopt(result)
       },
       async signOut() {
         setSignOutFailed(false)

@@ -91,12 +91,42 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  // A password on an account with two-step on comes back as a receipt to spend
+  // rather than a session, so the caller has to look at which one it got.
   login: (email: string, password: string) =>
-    request<import('./types').AuthResponse>('/api/auth/login', {
+    request<import('./types').AuthResponse | import('./types').MfaChallenge>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
-  me: () => request<{ id: string; email: string; role: 'user' | 'admin' }>('/api/auth/me'),
+  mfaChallenge: (challengeToken: string, code: string) =>
+    request<import('./types').AuthResponse>('/api/auth/mfa/challenge', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_token: challengeToken, code }),
+    }),
+  mfaSetup: () =>
+    request<{ secret: string; otpauth_uri: string }>('/api/auth/mfa/setup', { method: 'POST' }),
+  mfaEnable: (code: string) =>
+    request<{ recovery_codes: string[] }>('/api/auth/mfa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  mfaDisable: (password: string) =>
+    request<void>('/api/auth/mfa/disable', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+  // Replacing the set costs a code, so a borrowed session cannot mint itself one.
+  mfaNewRecoveryCodes: (code: string) =>
+    request<{ recovery_codes: string[] }>('/api/auth/mfa/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  mfaRecoveryCodesLeft: () =>
+    request<{ remaining: number }>('/api/auth/mfa/recovery-codes'),
+  me: () =>
+    request<{ id: string; email: string; role: 'user' | 'admin'; mfa_enabled: boolean }>(
+      '/api/auth/me',
+    ),
   // The refresh token is an HttpOnly cookie, so the page never holds it and the
   // request carries no body at all.
   refresh: () =>

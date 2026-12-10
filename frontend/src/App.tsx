@@ -8,6 +8,7 @@ import { Login } from './pages/Login'
 import { MyBookings } from './pages/MyBookings'
 import { Register } from './pages/Register'
 import { ResetPassword } from './pages/ResetPassword'
+import { Security } from './pages/Security'
 import { Ticket } from './pages/Ticket'
 
 function navClass({ isActive }: { isActive: boolean }) {
@@ -38,6 +39,11 @@ function Navigation() {
             {user?.role === 'admin' && (
               <NavLink to="/admin" className={navClass}>
                 Admin
+              </NavLink>
+            )}
+            {user && (
+              <NavLink to="/security" className={navClass}>
+                Security
               </NavLink>
             )}
           </div>
@@ -191,6 +197,14 @@ export default function App() {
             element={
               <RequireSession>
                 <MyBookings />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="/security"
+            element={
+              <RequireSession>
+                <Security />
               </RequireSession>
             }
           />
