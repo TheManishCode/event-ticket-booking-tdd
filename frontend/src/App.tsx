@@ -24,7 +24,10 @@ function Navigation() {
             <NavLink to="/" end className={navClass}>
               Events
             </NavLink>
-            {user && (
+            {/* An admin account is for managing events, so the booking page is
+                not offered in its navigation. The route stays: an administrator
+                who also buys a ticket can still open it and see their own. */}
+            {user && user.role !== 'admin' && (
               <NavLink to="/bookings" className={navClass}>
                 My bookings
               </NavLink>
@@ -76,7 +79,7 @@ function Navigation() {
               Events
             </NavLink>
           </li>
-          {user && (
+          {user && user.role !== 'admin' && (
             <li className="flex-1">
               <NavLink
                 to="/bookings"

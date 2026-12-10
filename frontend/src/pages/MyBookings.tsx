@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
 import type { Booking, Event } from '../api/types'
 import { BookingList } from '../components/BookingList'
+import { useAuth } from '../auth/AuthContext'
 
 type Tab = 'upcoming' | 'cancelled'
 
 export function MyBookings() {
+  const { user } = useAuth()
   const [bookings, setBookings] = useState<Booking[]>([])
   const [events, setEvents] = useState<Event[]>([])
   const [tab, setTab] = useState<Tab>('upcoming')
@@ -49,6 +51,12 @@ export function MyBookings() {
       <div>
         <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">Your tickets</p>
         <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">My bookings</h1>
+        {user?.role === 'admin' && (
+          <p className="mt-2 text-sm text-muted">
+            Administrator accounts manage events, so this page is not in their navigation. It lists
+            only the tickets you bought yourself.
+          </p>
+        )}
       </div>
 
       <div role="tablist" aria-label="Bookings" className="flex gap-1 rounded-card border border-line bg-surface p-1">
