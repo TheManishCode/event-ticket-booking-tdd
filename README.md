@@ -87,9 +87,11 @@ Then, in PowerShell or Git Bash:
    load.
 5. Sign in at <http://localhost:5173/login>. The seed creates the buyer
    `asha@kata.dev` / `user-password-123` for you. The administrator is yours to
-   name: set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (15 characters or more)
-   in `docker-compose.yml` before `docker compose up`, and the seed creates that
-   account. There is no default administrator password in this repository.
+   name: pass `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (15 characters or more)
+   on the `docker compose up` line, and the seed creates that account. There is no
+   default administrator password in this repository. Without it you still get the
+   buyer and a working storefront, but no administrator and therefore no demo
+   events, because every event needs an owner: the seed says so in the API log.
 6. `docker compose down` stops it and keeps the database; `docker compose down -v`
    also throws the database away, so the next start seeds a fresh one.
 

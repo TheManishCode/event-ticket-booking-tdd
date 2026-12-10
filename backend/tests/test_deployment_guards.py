@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import get_settings
 from app.main import create_app
 from app.models.event import Event
-from app.models.user import ROLE_ADMIN, User
+from app.models.user import ROLE_ADMIN, ROLE_USER, User
 from scripts import seed
 
 PRODUCTION_SECRET = "a-production-signing-key-that-is-long-enough-123456"
@@ -64,8 +64,29 @@ def test_the_seed_creates_no_administrator_without_an_operator_password(
 
     assert seed.main() == 0
 
-    assert count(seed_into, User) == 0
+    seed_into.expire_all()
+    assert seed_into.scalar(select(User).where(User.role == ROLE_ADMIN)) is None
     assert "SEED_ADMIN_PASSWORD" in capsys.readouterr().out
+
+
+def test_development_seeds_the_demo_buyer_and_that_buyer_can_sign_in(
+    as_environment, seed_into, monkeypatch, client: TestClient
+) -> None:
+    """The README's `docker compose up` promise, which a missing admin secret must not break."""
+    as_environment("development")
+    monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("SEED_ADMIN_EMAIL", raising=False)
+
+    assert seed.main() == 0
+
+    seed_into.expire_all()
+    buyer = seed_into.scalar(select(User).where(User.email == "asha@kata.dev"))
+    assert buyer is not None and buyer.role == ROLE_USER
+    signed_in = client.post(
+        "/api/auth/login", json={"email": "asha@kata.dev", "password": "user-password-123"}
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    assert signed_in.json()["user"]["email"] == "asha@kata.dev"
 
 
 def test_the_seed_creates_the_administrator_the_operator_asked_for(
@@ -80,8 +101,10 @@ def test_the_seed_creates_the_administrator_the_operator_asked_for(
     seed_into.expire_all()
     admin = seed_into.scalar(select(User).where(User.email == "ops@example.com"))
     assert admin is not None and admin.role == ROLE_ADMIN
-    # No other account may carry the administrator role: the operator's is the only one.
+    # The buyer and the operator: nobody else.
     assert count(seed_into, User) == 2
+    # Events need an owner, so a full seed is the proof the administrator landed.
+    assert count(seed_into, Event) == 6
 
 
 def test_the_api_map_is_not_served_outside_development(as_environment, monkeypatch) -> None:

@@ -42,9 +42,7 @@ def book(
     if event is None:
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
 
-    ticket_limits.refuse_over_account_cap(
-        session, user_id=user_id, event_id=event_id, tickets=tickets
-    )
+    ticket_limits.refuse_over_account_cap(session, user_id=user_id, event_id=event_id, tickets=tickets)
 
     remaining = event_repository.decrement_seats(session, event_id, tickets)
     if remaining is None:

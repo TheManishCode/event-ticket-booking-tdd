@@ -83,7 +83,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Boot the stack the way the README says
-        run: docker compose up --build -d
+        # The administrator's password is generated here, per run, and never
+        # written down: the seed refuses to invent one, and a literal in this
+        # file would be the same mistake in a different place.
+        run: |
+          export SEED_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::$SEED_ADMIN_PASSWORD"
+          docker compose up --build -d
       - name: Wait for the SPA to answer
         run: |
           for i in $(seq 1 60); do
@@ -97,6 +103,10 @@ jobs:
           curl -sf -X POST http://localhost:5173/api/auth/login \
             -H 'Content-Type: application/json' \
             -d '{"email":"asha@kata.dev","password":"user-password-123"}' | grep -q access_token
+      - name: The demo events were seeded
+        run: |
+          count=$(curl -sf 'http://localhost:5173/api/events' | grep -o '"event_code"' | wc -l)
+          test "$count" -ge 6 || { echo "only $count events were seeded"; exit 1; }
       - name: Show container logs when something failed
         if: failure()
         run: docker compose logs

@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-138 passed
+139 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-138 tests. What they cover, by file:
+139 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -27,7 +27,7 @@ All checks passed!
 | `test_ticket_links.py` | 14 | a link is single-use, tamper-evident and expiring, and reading it never spends it |
 | `test_public_rate_limit.py` | 10 | each public endpoint has its own per-address budget and answers 429 with `Retry-After` |
 | `test_capacity_and_caps.py` | 9 | cancelling, an expired hold and a released hold return seats without touching the total; an administrator adding seats is the one path that raises it; one account cannot book past the per-event ceiling, live holds count towards it, and the booking endpoint is metered per caller |
-| `test_deployment_guards.py` | 5 | the seed writes nothing outside development, creates no administrator without an operator password, and the API docs routes do not exist in production |
+| `test_deployment_guards.py` | 6 | the seed writes nothing outside development, creates no administrator without an operator password, the demo buyer is still seeded without an operator secret and can sign in, and the API docs routes do not exist in production |
 | `test_ask_api.py` | 4 | the answer endpoint refuses off-topic questions and cites the policy it used |
 | `test_retrieval.py` | 9 | the retrieval evaluation: 21 questions, precision@3 and refusal accuracy |
 | `test_index_cache.py` | 3 | one index build per unchanged catalogue, a rebuild on a new event and on a seat change |

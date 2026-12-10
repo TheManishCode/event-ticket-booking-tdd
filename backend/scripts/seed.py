@@ -82,26 +82,34 @@ def main() -> int:
         )
         return 0
 
-    operator = admin_credentials()
-    if operator is None:
-        print(
-            "seed: no administrator created - set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD "
-            "to the first administrator you want. Nothing was written."
-        )
-        return 0
-    admin_email, admin_password = operator
-    if len(admin_password) < MINIMUM_PASSWORD_LENGTH:
-        print(
-            f"seed: SEED_ADMIN_PASSWORD must be at least {MINIMUM_PASSWORD_LENGTH} characters. "
-            "Nothing was written."
-        )
-        return 0
-
     session = get_session_factory()()
-    admin = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
+
+    # The demo buyer needs no secret: it is a development fixture with no
+    # privileges, and the documented walkthrough signs in as it. It is created
+    # first, so a missing administrator secret cannot take it down with it.
     accounts = demo_credentials()
     for role, email, password in accounts:
         _ensure_user(session, email, password, role)
+
+    operator = admin_credentials()
+    if operator is None or len(operator[1]) < MINIMUM_PASSWORD_LENGTH:
+        session.commit()
+        if operator is None:
+            print(
+                "seed: demo buyer created; no administrator - set SEED_ADMIN_EMAIL and "
+                "SEED_ADMIN_PASSWORD (15 characters or more) to create one. Demo events need "
+                "an administrator to own them, so none were created."
+            )
+        else:
+            print(
+                f"seed: demo buyer created; no administrator - SEED_ADMIN_PASSWORD must be at "
+                f"least {MINIMUM_PASSWORD_LENGTH} characters. Demo events need an administrator "
+                "to own them, so none were created."
+            )
+        return 0
+
+    admin_email, admin_password = operator
+    admin = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
 
     now = datetime.now(timezone.utc)
     demo_events = [
