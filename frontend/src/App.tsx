@@ -137,6 +137,21 @@ function RequireSession({ children, adminOnly = false }: { children: ReactNode; 
   return <>{children}</>
 }
 
+/** A URL that matches no route: say so instead of rendering an empty page. */
+function NotFound() {
+  return (
+    <div className="mx-auto mt-16 max-w-sm text-center">
+      <h1 className="text-xl font-semibold">That page does not exist</h1>
+      <p className="mt-2 text-sm text-muted">
+        The address may be mistyped, or the link may be incomplete.
+      </p>
+      <Link to="/" className="mt-4 inline-block text-sm font-medium text-accent underline">
+        Back to events
+      </Link>
+    </div>
+  )
+}
+
 export default function App() {
   const { sessionEnded, signOutFailed } = useAuth()
   return (
@@ -183,6 +198,9 @@ export default function App() {
               </RequireSession>
             }
           />
+          {/* /tickets/ with no token used to match nothing and render an empty
+              page: a visitor who truncated a link saw a blank screen. */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </div>

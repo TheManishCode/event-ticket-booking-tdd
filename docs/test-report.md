@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-225 passed
+226 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-225 tests. What they cover, by file:
+226 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -31,7 +31,7 @@ All checks passed!
 | `test_capacity_and_caps.py` | 9 | cancelling, an expired hold and a released hold return seats without touching the total; an administrator adding seats is the one path that raises it; one account cannot book past the per-event ceiling, live holds count towards it, and the booking endpoint is metered per caller |
 | `test_deployment_guards.py` | 6 | the seed writes nothing outside development, creates no administrator without an operator password, the demo buyer is still seeded without an operator secret and can sign in, and the API docs routes do not exist in production |
 | `test_ask_api.py` | 4 | the answer endpoint refuses off-topic questions and cites the policy it used |
-| `test_retrieval.py` | 9 | the retrieval evaluation: 21 questions, precision@3 and refusal accuracy |
+| `test_retrieval.py` | 10 | the retrieval evaluation: 21 questions, precision@3 and refusal accuracy, and no policy answer names an internal flag |
 | `test_index_cache.py` | 3 | one index build per unchanged catalogue, a rebuild on a new event and on a seat change |
 | `test_security.py` | 24 | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
 | `test_sessions.py` | 10 | tokens carry their session id, logout ends the access token at once, logout works from the refresh token alone, one device signing out leaves another signed in, a rotated refresh token works once, a replay is refused and ends the session, rotation extends the refresh life, a token with no session id is refused, the refresh cookie carries HttpOnly, a /api/auth path, SameSite=Lax and no Domain, and it is Secure once the environment is production |
@@ -48,7 +48,7 @@ All checks passed!
 ```
 $ cd frontend && npm test -- --run
  Test Files  14 passed (14)
-      Tests  69 passed (69)
+      Tests  73 passed (73)
 
 $ npm run build
 ✓ built in 261ms

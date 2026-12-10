@@ -95,3 +95,14 @@ describe('a page that needs a session, opened by a returning customer', () => {
     expect(await screen.findByRole('heading', { name: /sign in/i })).toBeInTheDocument()
   })
 })
+
+describe('a URL that matches no route', () => {
+  it('says the page does not exist instead of rendering nothing', async () => {
+    auth.user = null
+    auth.restoring = false
+    await renderApp('/tickets/')
+
+    expect(await screen.findByRole('heading', { name: /that page does not exist/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to events/i })).toHaveAttribute('href', '/')
+  })
+})
