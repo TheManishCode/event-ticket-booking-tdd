@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from './AuthContext'
 
@@ -133,5 +133,116 @@ describe('a session that ends elsewhere', () => {
     expect(screen.getByTestId('ended')).toHaveTextContent('true')
     // One refresh attempt, not a loop: a revoked session cannot be refreshed.
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+})
+
+function SignOutProbe() {
+  const { user, signOut, signOutFailed } = useAuth()
+  return (
+    <div>
+      <span data-testid="user">{user?.email ?? 'none'}</span>
+      <span data-testid="failed">{String(signOutFailed)}</span>
+      <button type="button" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </div>
+  )
+}
+
+describe('signing out', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('ends the session the page was using, so the captured token stops working', async () => {
+    // A server that ends a session only when the request names it: a bearer, a
+    // body token, or the cookie. A call with none of the three ends nothing,
+    // which is exactly the bug: the interface signed out and the session did not.
+    const live = new Set(['access-1'])
+    const calls: { url: string; init: RequestInit }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        calls.push({ url, init })
+        const bearer = new Headers(init.headers).get('authorization')?.replace('Bearer ', '')
+        if (url === '/api/auth/refresh') {
+          return new Response(JSON.stringify(session), { status: 200 })
+        }
+        if (url === '/api/auth/logout') {
+          if (bearer) live.delete(bearer)
+          return new Response(null, { status: 204 })
+        }
+        if (url === '/api/auth/me') {
+          if (bearer && live.has(bearer)) {
+            return new Response(JSON.stringify(session.user), { status: 200 })
+          }
+          return new Response(
+            JSON.stringify({
+              error: { code: 'SESSION_REVOKED', message: 'That session has ended.' },
+            }),
+            { status: 401 },
+          )
+        }
+        return new Response('{}', { status: 200 })
+      }),
+    )
+
+    render(
+      <AuthProvider refreshChannelFactory={soloTab}>
+        <SignOutProbe />
+      </AuthProvider>,
+    )
+    expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
+
+    await act(async () => {
+      screen.getByRole('button', { name: /sign out/i }).click()
+    })
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('none'))
+
+    const logout = calls.find((call) => call.url === '/api/auth/logout')
+    expect(logout).toBeDefined()
+    // The token has to be attached while the request goes out, and the cookie has
+    // to ride along as the backstop for a client that no longer has one.
+    expect(new Headers(logout!.init.headers).get('authorization')).toBe('Bearer access-1')
+    expect(logout!.init.credentials).toBe('include')
+
+    // The auditor's move: keep the token the page was using and replay it.
+    const replayed = await fetch('/api/auth/me', {
+      headers: { Authorization: 'Bearer access-1' },
+      credentials: 'include',
+    })
+    expect(replayed.status).toBe(401)
+    expect((await replayed.json()).error.code).toBe('SESSION_REVOKED')
+  })
+
+  it('keeps the person signed in and says so when signing out does not reach the server', async () => {
+    let logouts = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/refresh') {
+          return new Response(JSON.stringify(session), { status: 200 })
+        }
+        if (url === '/api/auth/logout') {
+          logouts += 1
+          throw new TypeError('Failed to fetch')
+        }
+        return new Response('{}', { status: 200 })
+      }),
+    )
+
+    render(
+      <AuthProvider refreshChannelFactory={soloTab}>
+        <SignOutProbe />
+      </AuthProvider>,
+    )
+    expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
+
+    await act(async () => {
+      screen.getByRole('button', { name: /sign out/i }).click()
+    })
+
+    // Retried once, then honest: a signed-out page over a live session is the lie.
+    await waitFor(() => expect(screen.getByTestId('failed')).toHaveTextContent('true'))
+    expect(logouts).toBe(2)
+    expect(screen.getByTestId('user')).toHaveTextContent('asha@example.com')
   })
 })

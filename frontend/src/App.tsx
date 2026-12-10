@@ -45,7 +45,9 @@ function Navigation() {
                 <span className="hidden text-xs text-muted sm:inline">{user.email}</span>
                 <button
                   type="button"
-                  onClick={signOut}
+                  onClick={() => {
+                    void signOut()
+                  }}
                   className="rounded-lg border border-line px-3 py-1.5 text-sm"
                 >
                   Sign out
@@ -136,7 +138,7 @@ function RequireSession({ children, adminOnly = false }: { children: ReactNode; 
 }
 
 export default function App() {
-  const { sessionEnded } = useAuth()
+  const { sessionEnded, signOutFailed } = useAuth()
   return (
     <div className="min-h-screen">
       <Navigation />
@@ -144,6 +146,14 @@ export default function App() {
         {/* A session can end while someone is in the middle of something: the
             refresh token was revoked elsewhere, or it simply ran out. Say so
             instead of dropping them on a sign-in page with no explanation. */}
+        {/* A failed sign-out must not look like a successful one: the session is
+            still alive on the server, so say that instead of showing a signed-out
+            page over it. */}
+        {signOutFailed && (
+          <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            Signing out did not complete, so you are still signed in. Try again.
+          </p>
+        )}
         {sessionEnded && (
           <p role="status" className="mb-4 rounded-lg border border-line bg-accent-soft px-3 py-2 text-sm text-ink">
             Your session ended. Sign in again to carry on where you left off.{' '}

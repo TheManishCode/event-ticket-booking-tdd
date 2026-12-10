@@ -13,6 +13,8 @@ interface AuthState {
   sessionEnded: boolean
   /** True until the first attempt to restore a session has finished. */
   restoring: boolean
+  /** True when signing out did not reach the server, so the session is still live. */
+  signOutFailed: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => void
@@ -34,6 +36,7 @@ export function AuthProvider({
   const [user, setUser] = useState<User | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
   const [restoring, setRestoring] = useState(true)
+  const [signOutFailed, setSignOutFailed] = useState(false)
   const timer = useRef<number | null>(null)
   const coordinator = useRef<RefreshCoordinator | null>(null)
   // One refresh at a time per tab: a second caller joins the one in flight rather
@@ -117,6 +120,7 @@ export function AuthProvider({
       user,
       sessionEnded,
       restoring,
+      signOutFailed,
       async signIn(email, password) {
         adopt(await api.login(email, password))
       },
@@ -124,18 +128,36 @@ export function AuthProvider({
         await api.register(email, password)
         adopt(await api.login(email, password))
       },
-      signOut() {
+      async signOut() {
+        setSignOutFailed(false)
+        // The token has to still be attached while this request goes out: the
+        // server revokes the session that token names, and a request sent with no
+        // bearer, no body and no cookie ends nothing. Clearing state first is what
+        // used to leave a live session behind a signed-out page.
+        let ended = false
+        for (let attempt = 0; attempt < 2 && !ended; attempt += 1) {
+          try {
+            await api.logout()
+            ended = true
+          } catch {
+            // Retried once below: a single dropped request must not leave the
+            // session alive.
+          }
+        }
+        if (!ended) {
+          // Never show a signed-out page over a session that is still live. Say
+          // what happened and keep the state truthful.
+          setSignOutFailed(true)
+          return
+        }
         setToken(null)
         setUser(null)
         hadSession.current = false
         setSessionEnded(false)
         if (timer.current) window.clearTimeout(timer.current)
-        // Best effort: the cookie is cleared by the server, and a failure here must
-        // not leave the page thinking it is still signed in.
-        void api.logout().catch(() => {})
       },
     }),
-    [adopt, restoring, sessionEnded, user],
+    [adopt, restoring, sessionEnded, signOutFailed, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

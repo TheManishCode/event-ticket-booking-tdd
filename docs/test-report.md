@@ -48,7 +48,7 @@ All checks passed!
 ```
 $ cd frontend && npm test -- --run
  Test Files  14 passed (14)
-      Tests  67 passed (67)
+      Tests  69 passed (69)
 
 $ npm run build
 ✓ built in 261ms

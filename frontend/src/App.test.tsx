@@ -12,6 +12,7 @@ vi.mock('./auth/AuthContext', () => ({
     user: auth.user,
     restoring: auth.restoring,
     sessionEnded: false,
+    signOutFailed: false,
     signIn: vi.fn(),
     signUp: vi.fn(),
     signOut: vi.fn(),
