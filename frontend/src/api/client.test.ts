@@ -61,4 +61,26 @@ describe('api client session handling', () => {
 
     await expect(api.myBookings()).rejects.toThrow('Your session has expired.')
   })
+
+  it('turns a network failure into a sentence a person can act on', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    await expect(api.listEvents()).rejects.toThrow(
+      'Could not reach the server. Check your connection and try again.',
+    )
+  })
+
+  it('does not leak a JSON parse error when a proxy returns a page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('<html>502 Bad Gateway</html>', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      ),
+    )
+
+    await expect(api.listEvents()).rejects.toThrow('The server did not answer as expected. Try again.')
+  })
 })

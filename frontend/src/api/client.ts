@@ -40,7 +40,13 @@ async function request<T>(path: string, init: RequestInit = {}, allowRefresh = t
   if (init.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
 
-  const response = await fetch(`${BASE}${path}`, { ...init, headers })
+  let response: Response
+  try {
+    response = await fetch(`${BASE}${path}`, { ...init, headers })
+  } catch {
+    // The browser says "Failed to fetch" here, which tells a visitor nothing.
+    throw new ApiError(0, 'NETWORK', 'Could not reach the server. Check your connection and try again.')
+  }
   if (response.status === 204) return undefined as T
 
   if (response.status === 401 && allowRefresh && refreshHandler) {
@@ -52,7 +58,19 @@ async function request<T>(path: string, init: RequestInit = {}, allowRefresh = t
   }
 
   const text = await response.text()
-  const payload = text ? JSON.parse(text) : null
+  let payload: unknown = null
+  if (text) {
+    try {
+      payload = JSON.parse(text)
+    } catch {
+      // A proxy or a crash page answers with HTML; do not surface the parser's message.
+      throw new ApiError(
+        response.status,
+        'NOT_JSON',
+        'The server did not answer as expected. Try again.',
+      )
+    }
+  }
   if (!response.ok) {
     const body = payload as ApiErrorBody | null
     throw new ApiError(
