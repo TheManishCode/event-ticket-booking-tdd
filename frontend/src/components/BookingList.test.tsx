@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Booking, Event } from '../api/types'
+import { api } from '../api/client'
 import { BookingList } from './BookingList'
 
 const event: Event = {
@@ -96,5 +97,27 @@ describe('cancelling asks first', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel the booking' }))
 
     expect(onCancel).toHaveBeenCalledWith(booking)
+  })
+})
+
+describe('the admission link when the clipboard refuses', () => {
+  it('shows the link so it can still be copied by hand', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('not allowed'))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    vi.spyOn(api, 'issueTicketLink').mockResolvedValue({ token: 'tok-123', expires_at: '2030-01-01T00:00:00Z' })
+
+    render(
+      <BookingList
+        bookings={[booking]}
+        eventsById={new Map([['e1', event]])}
+        onCancel={vi.fn()}
+        now={now}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy admission link' }))
+
+    const field = await screen.findByLabelText(/admission link/i)
+    expect(field).toHaveValue(`${window.location.origin}/tickets/tok-123`)
   })
 })

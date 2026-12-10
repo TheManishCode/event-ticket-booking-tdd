@@ -22,6 +22,7 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
   const [linkError, setLinkError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<Booking | null>(null)
+  const [manualLink, setManualLink] = useState<string | null>(null)
 
   if (bookings.length === 0) {
     return (
@@ -33,12 +34,19 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
 
   async function copyLink(booking: Booking) {
     setLinkError(null)
+    setManualLink(null)
     try {
       const link = await api.issueTicketLink(booking.id)
       const url = `${window.location.origin}/tickets/${link.token}`
-      await navigator.clipboard.writeText(url)
       setLinkFor(booking.id)
-      setCopied(booking.id)
+      try {
+        await navigator.clipboard.writeText(url)
+        setCopied(booking.id)
+      } catch {
+        // A browser can refuse the clipboard (insecure context, no permission).
+        // The link still has to be usable, so it is shown instead of lost.
+        setManualLink(url)
+      }
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : 'Could not create an admission link.')
     }
@@ -46,6 +54,21 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
 
   return (
     <div className="space-y-3">
+      {manualLink && (
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <label className="text-xs uppercase tracking-[0.08em] text-muted" htmlFor="manual-link">
+            Admission link
+          </label>
+          <input
+            id="manual-link"
+            readOnly
+            value={manualLink}
+            onFocus={(focusEvent) => focusEvent.currentTarget.select()}
+            className="mt-1 w-full rounded-lg border border-line px-3 py-2 font-mono text-xs"
+          />
+          <p className="mt-1 text-xs text-muted">Copy it by hand. It works once and then expires.</p>
+        </div>
+      )}
       {linkError && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
           {linkError}
