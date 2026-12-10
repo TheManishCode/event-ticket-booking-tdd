@@ -1,0 +1,71 @@
+"""Test fixtures: a real PostgreSQL database, isolated per test, and an API client."""
+
+import os
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.db import Base, get_session
+from app.main import create_app
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    """Use TEST_DATABASE_URL when set; otherwise start a throwaway local PostgreSQL.
+
+    CI sets TEST_DATABASE_URL to the service container. Locally, the embedded
+    server from the `pgserver` package keeps the test suite a single command.
+    """
+    url = os.getenv("TEST_DATABASE_URL")
+    if url:
+        return _with_psycopg_driver(url)
+    import tempfile
+
+    import pgserver
+
+    directory = tempfile.mkdtemp(prefix="kata-pg-")
+    server = pgserver.get_server(directory, cleanup_mode=None)
+    return _with_psycopg_driver(server.get_uri())
+
+
+def _with_psycopg_driver(url: str) -> str:
+    """Pin the psycopg 3 driver so the URL does not silently resolve to psycopg2."""
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return url
+
+
+@pytest.fixture(scope="session")
+def engine(database_url: str):
+    eng = create_engine(database_url, future=True)
+    Base.metadata.create_all(eng)
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture
+def db_session(engine) -> Iterator[Session]:
+    """A session per test, with every table emptied afterwards."""
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    session = factory()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.close()
+        tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
+        if tables:
+            with engine.begin() as conn:
+                conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
