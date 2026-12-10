@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 def test_register_creates_a_user_with_the_default_role(client: TestClient) -> None:
     response = client.post(
-        "/api/auth/register", json={"email": "Asha@Example.com", "password": "correct horse"}
+        "/api/auth/register", json={"email": "Asha@Example.com", "password": "correct horse battery"}
     )
 
     assert response.status_code == 201
@@ -16,7 +16,7 @@ def test_register_creates_a_user_with_the_default_role(client: TestClient) -> No
 
 
 def test_register_rejects_an_email_that_is_already_taken(client: TestClient) -> None:
-    payload = {"email": "asha@example.com", "password": "correct horse"}
+    payload = {"email": "asha@example.com", "password": "correct horse battery"}
     client.post("/api/auth/register", json=payload)
 
     response = client.post("/api/auth/register", json=payload)
@@ -25,17 +25,17 @@ def test_register_rejects_an_email_that_is_already_taken(client: TestClient) -> 
     assert response.json()["error"]["code"] == "EMAIL_TAKEN"
 
 
-def test_register_rejects_a_password_shorter_than_eight_characters(client: TestClient) -> None:
+def test_register_rejects_a_password_shorter_than_fifteen_characters(client: TestClient) -> None:
     response = client.post("/api/auth/register", json={"email": "a@b.com", "password": "short"})
 
     assert response.status_code == 422
 
 
 def test_login_returns_a_token_for_valid_credentials(client: TestClient) -> None:
-    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse"})
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
 
     response = client.post(
-        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse"}
+        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     )
 
     assert response.status_code == 200
@@ -46,7 +46,7 @@ def test_login_returns_a_token_for_valid_credentials(client: TestClient) -> None
 
 
 def test_login_rejects_a_wrong_password(client: TestClient) -> None:
-    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse"})
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
 
     response = client.post(
         "/api/auth/login", json={"email": "asha@example.com", "password": "wrong horse"}
@@ -64,12 +64,27 @@ def test_me_requires_a_token(client: TestClient) -> None:
 
 
 def test_me_returns_the_signed_in_user(client: TestClient) -> None:
-    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse"})
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
     token = client.post(
-        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse"}
+        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
 
     response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 200
     assert response.json()["email"] == "asha@example.com"
+
+
+def test_register_rejects_a_fourteen_character_password_and_accepts_fifteen(
+    client: TestClient,
+) -> None:
+    """NIST SP 800-63B-4 sets fifteen characters as the floor for single-factor passwords."""
+    too_short = client.post(
+        "/api/auth/register", json={"email": "short@example.com", "password": "fourteen chars"}
+    )
+    just_enough = client.post(
+        "/api/auth/register", json={"email": "ok@example.com", "password": "fifteen chars!!"}
+    )
+
+    assert too_short.status_code == 422
+    assert just_enough.status_code == 201

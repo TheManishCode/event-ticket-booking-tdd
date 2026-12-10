@@ -21,7 +21,7 @@ def factories(engine):
 @pytest.fixture
 def last_seat_event(factories) -> dict:
     session = factories()
-    user = User(email="racer@example.com", password_hash=hash_password("correct horse"))
+    user = User(email="racer@example.com", password_hash=hash_password("correct horse battery"))
     session.add(user)
     session.flush()
     event = Event(

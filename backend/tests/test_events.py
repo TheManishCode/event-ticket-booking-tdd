@@ -9,20 +9,20 @@ from app.models.user import ROLE_ADMIN, User
 
 @pytest.fixture
 def admin_headers(client: TestClient, db_session) -> dict:
-    admin = User(email="admin@example.com", password_hash=hash_password("admin pass"), role=ROLE_ADMIN)
+    admin = User(email="admin@example.com", password_hash=hash_password("admin password phrase"), role=ROLE_ADMIN)
     db_session.add(admin)
     db_session.commit()
     token = client.post(
-        "/api/auth/login", json={"email": "admin@example.com", "password": "admin pass"}
+        "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture
 def user_headers(client: TestClient) -> dict:
-    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse"})
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
     token = client.post(
-        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse"}
+        "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
