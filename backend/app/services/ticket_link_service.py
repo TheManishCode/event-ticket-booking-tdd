@@ -108,6 +108,18 @@ def issue(session: Session, *, booking_id: uuid.UUID, ttl_minutes: int | None = 
     if booking.status != STATUS_CONFIRMED:
         raise AppError("booking_cancelled", "A cancelled booking cannot be admitted.", 409)
 
+    # Minting a pass for an event that has already begun hands the customer
+    # something that cannot be used, and they only find out at the gate. Refuse it
+    # here, in the same words the door uses, so the two never disagree.
+    event = session.get(Event, booking.event_id)
+    if event is not None and _as_utc(event.starts_at) <= _now():
+        logger.info("ticket_link_refused booking_id=%s reason=event_started", booking.id)
+        raise AppError(
+            "event_started",
+            "This event has already started, so the ticket cannot be admitted.",
+            409,
+        )
+
     settings = get_settings()
     minutes = settings.ticket_link_minutes if ttl_minutes is None else ttl_minutes
     kid, key = _keyring()[0]

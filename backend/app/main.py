@@ -17,6 +17,25 @@ from app.core.reaper import HoldReaper
 from app.routers import ask, auth, bookings, events, holds, ticket_links
 
 
+def _check_seat_arithmetic() -> None:
+    """Say at startup whether any event's stored seats disagree with its rows.
+
+    Logged, never corrected: an automatic fix would quietly agree with whatever
+    the data already says, which is how a wrong number stays wrong.
+    """
+    from app.core.db import get_session_factory
+
+    try:
+        with get_session_factory()() as session:
+            from app.services.reconciliation import check_availability
+
+            mismatches = check_availability(session)
+    except Exception:  # noqa: BLE001 - a check must never stop the app from starting
+        logging.getLogger("app.reconcile").exception("seats_check_failed")
+        return
+    logging.getLogger("app.reconcile").info("seats_checked mismatched_events=%s", len(mismatches))
+
+
 def _serve_frontend(app: FastAPI, dist: str) -> None:
     """Serve the built single-page app from this origin, after the API routes.
 
@@ -76,6 +95,7 @@ def create_app() -> FastAPI:
         # tick costs nothing but a delay.
         if settings.reaper_enabled:
             reaper.start()
+        _check_seat_arithmetic()
         try:
             yield
         finally:

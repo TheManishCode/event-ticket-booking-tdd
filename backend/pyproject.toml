@@ -4,6 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
+markers = [
+  "seat_mismatch_expected: the test deliberately leaves a seat count that does not add up",
+]
 testpaths = ["tests"]
 addopts = "-q"
 

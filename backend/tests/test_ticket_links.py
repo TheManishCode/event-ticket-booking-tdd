@@ -324,3 +324,24 @@ def test_an_event_that_has_started_cannot_be_admitted(
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "event_started"
     assert client.get(f"/api/tickets/{token}").json()["admitted"] is False
+
+
+def test_a_link_is_not_minted_for_an_event_that_has_started(
+    client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
+) -> None:
+    """A pass minted after the doors open is worthless, and the holder finds out at the gate."""
+    from app.models.event import Event
+
+    row = db_session.get(Event, uuid.UUID(booking["event_id"]))
+    assert row is not None
+    row.starts_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db_session.commit()
+
+    refused = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "event_started"
+    # The same words the door uses, so the two surfaces cannot drift apart.
+    assert refused.json()["error"]["message"] == (
+        "This event has already started, so the ticket cannot be admitted."
+    )

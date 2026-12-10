@@ -77,7 +77,7 @@ def clean_database(engine) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def seats_add_up_after_every_test(engine) -> Iterator[None]:
+def seats_add_up_after_every_test(engine, request) -> Iterator[None]:
     """Check the seat invariant on every event every test leaves behind.
 
     A test that asserts its own numbers cannot notice a path it never thought to
@@ -86,6 +86,9 @@ def seats_add_up_after_every_test(engine) -> Iterator[None]:
     here even in a test that was written about something else.
     """
     yield
+    if request.node.get_closest_marker("seat_mismatch_expected"):
+        # The test is about a corrupted count, so a broken count is the setup.
+        return
     from tests.invariants import assert_seats_add_up
 
     factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
