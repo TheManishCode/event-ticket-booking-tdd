@@ -1,12 +1,207 @@
 # Event Ticket Booking System
 
-TDD kata submission for the Incubyte Software Craftsperson Apprenticeship.
+A TDD kata submission for the Incubyte Software Craftsperson Apprenticeship: a
+FastAPI + PostgreSQL API and a React SPA for browsing events, booking seats and
+managing events as an administrator.
 
-FastAPI + PostgreSQL backend, React + Tailwind frontend. Built test-first.
+Built test-first. Every feature lands as a failing test commit followed by the
+implementation that makes it pass, so the history reads as the work happened.
 
-> Setup instructions, screenshots and the test report are added as the build lands.
+## What it does
+
+- Register and sign in; the API issues a 15-minute access token and a refresh token.
+- Browse upcoming events, search by name, venue, category, date range or price range.
+- Book a number of tickets for an event. Seats decrease atomically, so two people
+  booking the last seat at the same instant cannot oversell it.
+- See your bookings and cancel one before the event starts; the seats go back.
+- As an administrator: create events, update them, add seats, delete an event that
+  has no bookings.
+
+The business rules the assessment lists are enforced in the database where they
+can be, not only in the service layer: a unique event code, a non-negative seat
+count, a booking that cannot be cancelled twice, and a unique idempotency key per
+user so a retried booking does not take a second set of seats.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| API | FastAPI, SQLAlchemy 2.0, Alembic |
+| Database | PostgreSQL 16 |
+| Auth | JWT (PyJWT), Argon2id password hashing |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| Tests | pytest against a real PostgreSQL, Vitest + Testing Library |
+
+## Running it
+
+### Everything in containers
+
+```bash
+cp backend/.env.example backend/.env      # then set a real JWT_SECRET
+docker compose up --build
+```
+
+The API applies migrations and seeds demo data on start.
+
+- API: http://localhost:8000 (OpenAPI at `/docs`)
+- Frontend: http://localhost:5173
+
+### Demo accounts
+
+| Role | Email | Password |
+|---|---|---|
+| Administrator | `admin@kata.dev` | `admin-password-123` |
+| User | `asha@kata.dev` | `user-password-123` |
+
+These are development defaults from `backend/scripts/seed.py`. Override them with
+`SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL` and `SEED_USER_PASSWORD`,
+and never reuse them anywhere real.
+
+### Without containers
+
+```bash
+# API
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="postgresql+psycopg://postgres:postgres@localhost:5432/booking"
+alembic upgrade head
+python -m scripts.seed
+uvicorn app.main:app --reload
+
+# Frontend
+cd frontend
+npm install
+npm run dev
+```
+
+The Vite dev server proxies `/api` to `http://localhost:8000`, so the browser
+talks to one origin in development.
+
+## Running the tests
+
+The backend suite talks to a real PostgreSQL server, not SQLite and not an
+in-memory substitute, because the seat-inventory guarantees depend on real
+transaction and constraint behaviour. **The tests need a Postgres URL**: set
+`TEST_DATABASE_URL` and the suite uses it.
+
+```bash
+cd backend
+export TEST_DATABASE_URL="postgresql+psycopg://postgres:postgres@localhost:5432/booking_test"
+pytest -q
+```
+
+If `TEST_DATABASE_URL` is not set, the suite starts a throwaway embedded
+PostgreSQL 16 through the `pgserver` package, so `pytest -q` works with no
+database running. CI sets the URL to the `postgres:16` service container.
+
+```bash
+cd frontend
+npm test -- --run     # Vitest
+npm run build         # type-check and production build
+```
+
+The full output is in [`docs/test-report.md`](docs/test-report.md).
+
+## Screenshots
+
+| Events | Booking |
+|---|---|
+| ![Event list](docs/screenshots/01-events.png) | ![Booking dialog](docs/screenshots/03-booking-dialog.png) |
+
+| My bookings | Administration |
+|---|---|
+| ![My bookings](docs/screenshots/04-my-bookings.png) | ![Admin](docs/screenshots/07-admin.png) |
+
+| Sign in | Search | Mobile |
+|---|---|---|
+| ![Sign in](docs/screenshots/02-sign-in.png) | ![Search](docs/screenshots/05-search.png) | ![Mobile](docs/screenshots/06-events-mobile.png) |
+
+## How the hard parts work
+
+**No overselling.** Booking is one conditional statement,
+`UPDATE events SET seats_available = seats_available - :tickets WHERE id = :id AND seats_available >= :tickets`,
+inside a transaction. If it updates no row, the booking fails with a clear
+conflict. A `CHECK (seats_available >= 0)` constraint sits underneath as a second
+line of defence. `tests/test_concurrency.py` drives two real sessions at the same
+row and asserts one wins.
+
+**Price at the time of booking.** `unit_price` and `total_price` are stored on
+the booking. Editing an event's price later does not rewrite what someone already
+paid.
+
+**Idempotent booking.** `POST /api/events/{id}/book` accepts an `Idempotency-Key`
+header; the same key from the same user returns the original booking. A unique
+index on `(user_id, idempotency_key)` makes that a database guarantee.
+
+**Sessions.** Access tokens last 15 minutes and carry a `type` claim; refresh
+tokens are a different type and are rejected if presented as bearer credentials.
+The frontend keeps the access token in memory only and refreshes silently before
+it expires.
+
+## Security
+
+The API sets hardening headers on every response (nosniff, frame denial, no-referrer,
+a permissions policy and a CSP), answers auth failures identically whether the
+email exists or not, throttles sign-in attempts per address and per email with
+`Retry-After`, pins the JWT algorithm, requires the standard claims, refuses to
+start in production with a placeholder signing secret, and runs the container as
+an unprivileged user. CI runs `pip-audit` and `npm audit` alongside the tests.
+
+Decisions, tradeoffs and everything deliberately deferred are in
+[`docs/improvements.md`](docs/improvements.md), which also separates the items
+that would matter in a production version from the ones that are only interesting.
+
+## Layout
+
+```
+backend/
+  app/            routers, services, repositories, models, schemas, core
+  alembic/        migrations
+  scripts/seed.py demo accounts and events
+  tests/          pytest suite against real PostgreSQL
+frontend/
+  src/api/        typed client and the refresh-and-retry path
+  src/lib/        booking rules shared by the components
+  src/components/ event card, booking dialog, booking list
+  src/pages/      events, bookings, sign in, register, admin
+docs/             test report, improvement log, screenshots
+prompts/          the AI sessions used on this assessment
+```
 
 ## My AI Usage
 
-This section is completed before submission. It records which AI tools were used, what each
-was used for, how the output was reviewed, and where the raw session history lives.
+I used an AI assistant (Claude, through a coding-agent harness) throughout this
+assessment, and every commit it contributed to carries that in the history.
+
+**How I used it.** I gave it the assessment and the business rules and worked
+feature by feature: it wrote the failing test, then the implementation, then I
+read both. The backend was driven this way end to end: schema and migrations,
+auth, event administration, bookings with the concurrency guarantees, then a
+security pass against OWASP ASVS, the OWASP API Top 10, RFC 8725 for the JWT
+handling, NIST SP 800-63B for password rules and RFC 9106 for the Argon2id
+parameters. The frontend was the same loop: rules and component states first,
+then the pages.
+
+**Where it helped most.** Boilerplate I would have written slowly and
+inconsistently: Alembic wiring, the Docker and CI plumbing, the Tailwind layout,
+and the long tail of tests around edge cases I might have skipped under time
+pressure. It was also good at holding a checklist, which is why the security pass
+exists at all.
+
+**Where I had to push back.** Its first concurrency design was an
+application-level check-then-write, which would have oversold under two
+processes; the fix was a conditional `UPDATE` and a database constraint. It
+seeded demo accounts with `@kata.local`, which its own email validation rejects,
+so the documented logins could not work until I caught it by signing in. And it
+tended to reach for the newest library rather than the one the assessment asked
+for.
+
+**What I think about it.** It compresses the distance between an idea and
+working code, which is most of the value. It does not remove the need to read
+what it wrote: the two real bugs above were both plausible-looking code that
+tests did not catch until someone tried the actual path. The habit that made this
+work was making it write the test first and then explaining the result back to me
+in plain terms, so I could disagree before the code spread.
+
+The sessions themselves are in [`prompts/`](prompts/).
