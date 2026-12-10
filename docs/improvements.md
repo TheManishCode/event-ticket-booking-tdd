@@ -51,6 +51,8 @@ Entries are in the order I hit them.
 | 37 | A failed booking request shows the server's message in the dialog and leaves it open, which is right, but there is no retry button. | Deferred | The user can press Confirm again, which is the same action. A dedicated retry adds nothing and the failure text already says what to change. |
 
 | 38 | Holds needed expiry enforced without depending on a scheduler, and a scheduler for holds nobody returns to. | Applied | Both: every hold endpoint expires what it can see, and `scripts/reap_holds.py` sweeps the rest. A scheduler-only design is wrong whenever it is down; lazy-only strands seats until someone touches that event. |
+| 39 | `POST /api/ask` is public and rebuilds the index on every call, so an unauthenticated caller can spend CPU at will: one request costs a full index build over the policies and every event row, and ten thousand requests cost ten thousand of them. | Deferred | The endpoint is public on purpose (the policies and the catalogue are public, and the answer is a quotation), so the fix is a rate limit on the route plus a cached index invalidated on event writes, not authentication. Neither is built; the cost is written down here rather than left to be discovered under load. |
+| 40 | `GET /api/tickets/{token}` is public and unauthenticated by design, so it is also the endpoint an attacker would hammer to guess tokens or to burn links they have seen. | Deferred | Same shape as 39: a per-address limit on the route, not a session requirement. The 256-bit key space makes guessing impractical, but burning a known link is cheap for an attacker, and a limit is the cheap answer. |
 
 ## What would matter in production, and what is only interesting
 
