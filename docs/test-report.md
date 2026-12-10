@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-145 passed
+148 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-145 tests. What they cover, by file:
+148 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -26,7 +26,7 @@ All checks passed!
 | `test_hold_races.py` | 3 | twenty simultaneous confirms of one hold yield exactly one booking over five rounds, a confirm and a release racing each other produce exactly one winner over six rounds, and an expired hold returns its seats on a plain read |
 | `test_reaper.py` | 3 | the scheduler returns the seat of an expired hold nobody read about, its background thread ticks on its own, and two reapers overlapping return the seat once |
 | `test_holds.py` | 9 | a hold reserves seats without selling them, expires, is released by the next booking, and keeps the last seat from a second buyer until it does |
-| `test_ticket_links.py` | 14 | a link is single-use, tamper-evident and expiring, and reading it never spends it |
+| `test_ticket_links.py` | 17 | a link is single-use, tamper-evident and expiring, reading it never spends it, and a cancelled booking or a started event is refused at the door without spending the link |
 | `test_public_rate_limit.py` | 10 | each public endpoint has its own per-address budget and answers 429 with `Retry-After` |
 | `test_capacity_and_caps.py` | 9 | cancelling, an expired hold and a released hold return seats without touching the total; an administrator adding seats is the one path that raises it; one account cannot book past the per-event ceiling, live holds count towards it, and the booking endpoint is metered per caller |
 | `test_deployment_guards.py` | 6 | the seed writes nothing outside development, creates no administrator without an operator password, the demo buyer is still seeded without an operator secret and can sign in, and the API docs routes do not exist in production |
@@ -40,8 +40,8 @@ All checks passed!
 
 ```
 $ cd frontend && npm test -- --run
- Test Files  10 passed (10)
-      Tests  42 passed (42)
+ Test Files  11 passed (11)
+      Tests  49 passed (49)
 
 $ npm run build
 ✓ built in 261ms

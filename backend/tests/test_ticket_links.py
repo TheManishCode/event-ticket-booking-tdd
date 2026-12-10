@@ -9,6 +9,8 @@ admitted twice.
 import base64
 import json
 import threading
+import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -273,3 +275,61 @@ def test_a_key_of_the_wrong_length_is_refused_rather_than_padded() -> None:
         ticket_link_service._decode_key(short)
 
     assert raised.value.code == "ticket_link_misconfigured"
+
+
+def test_a_cancelled_booking_cannot_be_admitted(
+    client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
+) -> None:
+    """The door must not admit a ticket whose seat is back on sale."""
+    from app.models.booking import STATUS_CANCELLED, Booking
+
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
+    row = db_session.get(Booking, uuid.UUID(booking["id"]))
+    assert row is not None
+    row.status = STATUS_CANCELLED
+    db_session.commit()
+
+    shown = client.get(f"/api/tickets/{token}")
+    assert shown.status_code == 200
+    assert shown.json()["status"] == "cancelled"
+
+    refused = client.post(f"/api/tickets/{token}/admit")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "booking_cancelled"
+    assert "cancelled" in refused.json()["error"]["message"].lower()
+    # The refusal did not spend the link, so the door can be shown the reason again.
+    assert client.get(f"/api/tickets/{token}").json()["admitted"] is False
+
+
+def test_a_cancelled_booking_gets_no_new_link(
+    client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
+) -> None:
+    from app.models.booking import STATUS_CANCELLED, Booking
+
+    row = db_session.get(Booking, uuid.UUID(booking["id"]))
+    assert row is not None
+    row.status = STATUS_CANCELLED
+    db_session.commit()
+
+    refused = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "booking_cancelled"
+
+
+def test_an_event_that_has_started_cannot_be_admitted(
+    client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
+) -> None:
+    from app.models.event import Event
+
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
+    event = db_session.get(Event, uuid.UUID(booking["event_id"]))
+    assert event is not None
+    event.starts_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db_session.commit()
+
+    refused = client.post(f"/api/tickets/{token}/admit")
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "event_started"
+    assert client.get(f"/api/tickets/{token}").json()["admitted"] is False

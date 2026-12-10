@@ -87,6 +87,11 @@ def _keyring() -> list[tuple[str, jwk.JWK]]:
     return ring
 
 
+def _as_utc(value: datetime) -> datetime:
+    """PostgreSQL returns aware datetimes; be explicit so comparisons cannot lie."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -189,10 +194,37 @@ def describe(session: Session, token: str) -> TicketView:
     )
 
 
+def _refuse_if_not_admittable(booking: Booking, event: Event | None) -> None:
+    """A door may not admit a booking that no longer entitles anyone to entry.
+
+    A cancelled or refunded booking has its seat back on sale, and an event that
+    has started is over. Both are checked before the link is spent, so a refused
+    admission does not burn the link either.
+    """
+    if booking.status != STATUS_CONFIRMED:
+        raise AppError(
+            "booking_cancelled",
+            "This booking was cancelled, so it cannot admit anyone.",
+            409,
+        )
+    if event is not None and _as_utc(event.starts_at) <= _now():
+        raise AppError(
+            "event_started",
+            "This event has already started, so the ticket cannot be admitted.",
+            409,
+        )
+
+
 def consume(session: Session, token: str) -> TicketView:
     """Mark the link used and return what the door needs to see."""
     claims = _decrypt(token)
     jti = claims["jti"]
+
+    link = session.get(TicketLink, jti)
+    if link is not None:
+        existing = session.get(Booking, link.booking_id)
+        if existing is not None:
+            _refuse_if_not_admittable(existing, session.get(Event, existing.event_id))
 
     consumed = session.execute(
         update(TicketLink)
@@ -227,4 +259,10 @@ def issue_for_owner(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UU
     booking = session.scalar(select(Booking).where(Booking.id == booking_id, Booking.user_id == user_id))
     if booking is None:
         raise AppError("booking_not_found", "That booking does not exist.", 404)
+    if booking.status != STATUS_CONFIRMED:
+        raise AppError(
+            "booking_cancelled",
+            "This booking was cancelled, so there is nothing to admit.",
+            409,
+        )
     return issue(session, booking_id=booking.id)

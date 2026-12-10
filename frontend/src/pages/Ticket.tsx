@@ -53,6 +53,12 @@ export function Ticket() {
     }
   }
 
+  // The server refuses both of these at the door; the page says so before anyone
+  // taps, because a pass that looks valid and then fails at the turnstile is
+  // worse than one that explains itself.
+  const cancelled = ticket !== null && ticket.status !== 'confirmed'
+  const started = ticket !== null && new Date(ticket.starts_at).getTime() <= Date.now()
+
   return (
     <section className="mx-auto max-w-md">
       <h1 className="text-2xl font-semibold">Admission</h1>
@@ -65,10 +71,18 @@ export function Ticket() {
               ? 'This link has already been used'
               : error.code === 'ticket_link_expired'
                 ? 'This link has expired'
-                : 'This link is not valid'}
+                : error.code === 'booking_cancelled'
+                  ? 'This booking was cancelled'
+                  : error.code === 'event_started'
+                    ? 'This event has already started'
+                    : 'This link is not valid'}
           </p>
           <p className="mt-1 text-sm text-muted">{error.message}</p>
-          <p className="mt-3 text-sm text-muted">Ask the person who booked to create a new link.</p>
+          <p className="mt-3 text-sm text-muted">
+            {error.code === 'booking_cancelled' || error.code === 'event_started'
+              ? 'Nobody can be admitted with this ticket.'
+              : 'Ask the person who booked to create a new link.'}
+          </p>
         </div>
       )}
 
@@ -76,7 +90,13 @@ export function Ticket() {
         <article className="mt-4 rounded-card border border-line bg-surface">
           <div className="p-5">
             <p className="text-xs font-medium uppercase tracking-[0.08em] text-accent">
-              {ticket.admitted ? 'Admitted' : 'Ready to admit'}
+              {cancelled
+                ? 'Booking cancelled'
+                : started
+                  ? 'Event started'
+                  : ticket.admitted
+                    ? 'Admitted'
+                    : 'Ready to admit'}
             </p>
             <h2 className="mt-1 text-lg font-semibold">{ticket.event_name}</h2>
             <p className="mt-1 text-sm text-muted">
@@ -93,7 +113,16 @@ export function Ticket() {
               </div>
             </dl>
           </div>
-          {ticket.admitted ? (
+          {cancelled ? (
+            <p className="stub-edge px-5 py-3 text-xs text-muted">
+              This booking was cancelled, so the ticket cannot admit anyone. If you did not cancel
+              it, contact whoever sold you the ticket.
+            </p>
+          ) : started ? (
+            <p className="stub-edge px-5 py-3 text-xs text-muted">
+              This event has already started, so the ticket can no longer be admitted here.
+            </p>
+          ) : ticket.admitted ? (
             <p className="stub-edge px-5 py-3 text-xs text-muted">
               This link has been used and will not admit anyone again.
             </p>

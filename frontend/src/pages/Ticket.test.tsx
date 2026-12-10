@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../api/client'
+import { ApiError, api } from '../api/client'
 import { Ticket } from './Ticket'
 
 const shown = {
@@ -61,5 +61,39 @@ describe('the admission page', () => {
 
     expect(await screen.findByText('Admitted')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Use this ticket' })).not.toBeInTheDocument()
+  })
+  it('says a cancelled booking cannot admit anyone, and offers no button', async () => {
+    vi.spyOn(api, 'describeTicket').mockResolvedValue({ ...shown, status: 'cancelled' })
+
+    renderTicket()
+
+    expect(await screen.findByText('Booking cancelled')).toBeInTheDocument()
+    expect(screen.getByText(/cannot admit anyone/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Use this ticket' })).not.toBeInTheDocument()
+  })
+
+  it('says the event has started rather than offering to admit', async () => {
+    vi.spyOn(api, 'describeTicket').mockResolvedValue({
+      ...shown,
+      starts_at: '2020-01-01T18:30:00+00:00',
+    })
+
+    renderTicket()
+
+    expect(await screen.findByText('Event started')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Use this ticket' })).not.toBeInTheDocument()
+  })
+
+  it('shows the server refusal when the door says the booking was cancelled', async () => {
+    vi.spyOn(api, 'describeTicket').mockResolvedValue(shown)
+    vi.spyOn(api, 'admitTicket').mockRejectedValue(
+      new ApiError(409, 'booking_cancelled', 'This booking was cancelled, so it cannot admit anyone.'),
+    )
+
+    renderTicket()
+    await userEvent.click(await screen.findByRole('button', { name: 'Use this ticket' }))
+
+    expect(await screen.findByText('This booking was cancelled')).toBeInTheDocument()
+    expect(screen.getByText('Nobody can be admitted with this ticket.')).toBeInTheDocument()
   })
 })
