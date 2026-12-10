@@ -31,3 +31,22 @@ def test_compose_waits_for_the_api_to_be_healthy_before_serving_the_spa() -> Non
 
     assert "condition: service_healthy" in compose
     assert "/health" in compose
+
+
+def test_the_frontend_test_script_ci_calls_actually_exists() -> None:
+    """CI ran `npm test` against a package.json with no test script, and went red."""
+    import json
+
+    scripts = json.loads(_read("frontend/package.json"))["scripts"]
+    workflow = _read(".github/workflows/ci.yml")
+
+    assert "test" in scripts, "package.json has no test script"
+    assert "npm test" in workflow
+
+
+def test_the_dependency_audit_narrowing_is_explicit_and_justified() -> None:
+    """Any ignored advisory must be named, so nobody widens the audit by accident."""
+    workflow = _read(".github/workflows/ci.yml")
+
+    if "--ignore-vuln" in workflow:
+        assert "no released fix" in workflow, "the audit narrowing needs its reason next to it"
