@@ -29,6 +29,17 @@ class LoginRequest(BaseModel):
     _email_is_trimmed = field_validator("email", mode="before")(_trimmed_email)
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+    _email_is_trimmed = field_validator("email", mode="before")(_trimmed_email)
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=1, max_length=512)
+    password: str = Field(min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH)
+
+
 class RefreshRequest(BaseModel):
     """The refresh token normally arrives in the HttpOnly cookie.
 

@@ -28,12 +28,14 @@ from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
     LogoutRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
 )
-from app.services import auth_service, session_service
+from app.services import auth_service, password_reset_service, session_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -255,6 +257,31 @@ def _user_id(claims: dict):
         return uuid.UUID(claims["sub"])
     except (KeyError, ValueError) as exc:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
+
+
+@router.post("/password-reset/request", status_code=202)
+def request_password_reset(
+    payload: PasswordResetRequest, request: Request, session: Session = Depends(get_session)
+) -> dict:
+    """Ask for a reset link.
+
+    Answers the same whether or not the address has an account, so this cannot be
+    used to find out who does, and the owner is the only one told.
+    """
+    keys = [f"reset:ip:{_client_ip(request)}"]
+    _guard(keys)
+    login_limiter.record_failure(keys[0])
+    password_reset_service.request(session, email=payload.email)
+    return {"status": "accepted"}
+
+
+@router.post("/password-reset/confirm", status_code=204)
+def confirm_password_reset(
+    payload: PasswordResetConfirm, session: Session = Depends(get_session)
+) -> Response:
+    """Spend the link: the new password applies, and every session it opened ends."""
+    password_reset_service.confirm(session, token=payload.token, password=payload.password)
+    return Response(status_code=204)
 
 
 @router.get("/me", response_model=UserResponse)

@@ -1,0 +1,97 @@
+"""Asking for a reset, and spending one.
+
+The ask answers the same whether or not the address has an account, for the same
+reason registration does: a different answer is a lookup for anyone who wants to
+know who has an account here. The person who owns the address is the one told.
+"""
+
+import hashlib
+import logging
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.security import hash_password
+from app.models.password_reset import PasswordReset
+from app.models.user import User
+from app.repositories import user_repository
+from app.services import mail, session_service
+
+RESET_LIFETIME_MINUTES = 30
+
+_INVALID = ("RESET_INVALID", "That reset link is not valid, or it has expired.", 401)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def request(session: Session, *, email: str) -> None:
+    """Send a reset link when the address has an account, and answer the same either way."""
+    user = user_repository.get_by_email(session, email)
+    if user is None:
+        logging.getLogger("app.auth").info("password_reset_requested_unknown_address")
+        return
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PasswordReset(
+            user_id=user.id,
+            token_hash=_hash(token),
+            expires_at=_now() + timedelta(minutes=RESET_LIFETIME_MINUTES),
+        )
+    )
+    session.commit()
+    base = get_settings().app_base_url.rstrip("/")
+    mail.get_mailer().send(
+        mail.OutboundMessage(
+            to=user.email,
+            subject="Reset your password",
+            body=(
+                "Someone asked to reset the password for this address. If it was you, open "
+                f"{base}/reset?token={token} within {RESET_LIFETIME_MINUTES} minutes. "
+                "The link works once. If it was not you, nothing has changed and you can "
+                "ignore this message."
+            ),
+        )
+    )
+    logging.getLogger("app.auth").info("password_reset_requested")
+
+
+def confirm(session: Session, *, token: str, password: str) -> User:
+    """Spend a reset link: new password, and every other session ends."""
+    row = session.scalar(select(PasswordReset).where(PasswordReset.token_hash == _hash(token)))
+    if row is None or row.used_at is not None:
+        raise AppError(*_INVALID)
+    if row.expires_at <= _now():
+        raise AppError(*_INVALID)
+    user = session.get(User, row.user_id)
+    if user is None:
+        raise AppError(*_INVALID)
+    user.password_hash = hash_password(password)
+    row.used_at = _now()
+    session.commit()
+    # A reset is the one moment to assume the old password was the problem: every
+    # session it opened ends, so a thief with a live token is signed out too.
+    session_service.revoke_all_for_user(session, user_id=user.id)
+    logging.getLogger("app.auth").info("password_reset_confirmed user_id=%s", user.id)
+    return user
+
+
+def purge_expired(session: Session) -> int:
+    """Drop spent and expired rows. Not scheduled; a command may call it."""
+    cutoff = _now()
+    rows = session.scalars(
+        select(PasswordReset).where(PasswordReset.expires_at <= cutoff)
+    ).all()
+    for row in rows:
+        session.delete(row)
+    session.commit()
+    return len(rows)

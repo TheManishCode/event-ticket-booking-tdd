@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     login_address_window_seconds: int = 600
     # On by default: seats are reserved while the customer checks out, so two
     # people cannot both reach a payment step for the same last seat.
+    # Where the app is reached from, for the links in its mail. A reset link is
+    # useless if it points at a host the person cannot open.
+    app_base_url: str = "http://localhost:5173"
     hold_enabled: bool = True
     # How long a checkout hold lives. Ten minutes is long enough to type card
     # details and short enough that an abandoned cart returns the seats.

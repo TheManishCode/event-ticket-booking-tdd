@@ -72,6 +72,18 @@ def rotate(session: Session, *, refresh_token: str, new_refresh_token: str) -> A
     return record
 
 
+def revoke_all_for_user(session: Session, *, user_id: uuid.UUID) -> int:
+    """End every session a user has, which is what a password reset has to do."""
+    rows = session.scalars(
+        select(AuthSession).where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+    ).all()
+    moment = _now()
+    for row in rows:
+        row.revoked_at = moment
+    session.commit()
+    return len(rows)
+
+
 def revoke(session: Session, session_id: uuid.UUID) -> None:
     record = session.get(AuthSession, session_id)
     if record is not None and record.revoked_at is None:
