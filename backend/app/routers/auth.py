@@ -37,7 +37,17 @@ from app.services import auth_service, session_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_THROTTLED = ("TOO_MANY_ATTEMPTS", "Too many attempts. Please wait a moment and try again.")
+
+def _throttled(wait_seconds: int) -> tuple[str, str]:
+    """A refusal that says why and for how long.
+
+    "Please wait a moment" leaves an honest person with a correct password
+    wondering whether the password is wrong. Naming the wait costs an attacker
+    nothing they cannot see from their own attempts, and it stops someone from
+    resetting a password that was right all along.
+    """
+    unit = "second" if wait_seconds == 1 else "seconds"
+    return ("TOO_MANY_ATTEMPTS", f"Too many attempts. Try again in {wait_seconds} {unit}.")
 
 
 def _client_ip(request: Request) -> str:
@@ -108,7 +118,7 @@ def _pause(seconds: float) -> None:
 def _guard(keys: list[str]) -> None:
     retry_after = max(login_limiter.retry_after(key) for key in keys)
     if retry_after:
-        raise AppError(*_THROTTLED, 429, headers={"Retry-After": str(retry_after)})
+        raise AppError(*_throttled(retry_after), 429, headers={"Retry-After": str(retry_after)})
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
@@ -150,7 +160,7 @@ def login(
         wait = address_failures.retry_after(address_key)
         if wait:
             logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
-            raise AppError(*_THROTTLED, 429, headers={"Retry-After": str(wait)}) from None
+            raise AppError(*_throttled(wait), 429, headers={"Retry-After": str(wait)}) from None
         if delay:
             _pause(delay)
         raise
