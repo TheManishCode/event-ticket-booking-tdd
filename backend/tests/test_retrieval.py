@@ -5,7 +5,6 @@ It runs in the suite, so a change that makes retrieval worse fails CI rather
 than being noticed by a person.
 """
 
-import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -49,7 +48,37 @@ def test_similar_text_scores_higher_than_unrelated_text() -> None:
 
 @pytest.fixture
 def corpus(client, db_session) -> service.Index:
-    """A small corpus: the shipped policies plus one event."""
+    """The shipped policies plus a handful of real event rows.
+
+    Events are rows, not fixtures in a file, so the index is built the way the
+    application builds it: read the catalogue, then index what is there.
+    """
+    from decimal import Decimal
+
+    from app.models.event import Event
+
+    now = datetime.now(timezone.utc)
+    rows = [
+        ("KATA-MUSIC-01", "Kata Live: Strings and Synths", "Bengaluru", "concert", 3, "899.00"),
+        ("KATA-CONF-01", "Craft Conference 2027", "Bengaluru", "conference", 21, "2499.00"),
+        ("KATA-SPORT-01", "City Derby", "Mysuru", "sports", 9, "599.00"),
+        ("KATA-THEATRE-01", "The Night Watch", "Mysuru", "theatre", 14, "349.00"),
+        ("KATA-MUSIC-02", "Unplugged Rooftop", "Bengaluru", "concert", 30, "1299.00"),
+    ]
+    for code, name, venue, category, days, price in rows:
+        db_session.add(
+            Event(
+                event_code=code,
+                name=name,
+                venue=venue,
+                category=category,
+                starts_at=now + timedelta(days=days),
+                ticket_price=Decimal(price),
+                seats_total=100,
+                seats_available=100,
+            )
+        )
+    db_session.commit()
     return service.build_index(db_session, extra_documents=[])
 
 
