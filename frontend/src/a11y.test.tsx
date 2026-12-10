@@ -5,7 +5,8 @@
  * states as well as their good ones: a list with no results, a dialog, a ticket
  * that has already been used.
  */
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { axe } from 'vitest-axe'
 import { expect, describe, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,6 +14,7 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import { Events } from './pages/Events'
 import { EventCard } from './components/EventCard'
 import { BookingDialog } from './components/BookingDialog'
+import { api } from './api/client'
 import type { Event } from './api/types'
 
 const event: Event = {
@@ -34,7 +36,12 @@ vi.mock('./api/client', () => ({
     listEvents: vi.fn(async () => []),
     searchEvents: vi.fn(async () => []),
     ask: vi.fn(),
+    createHold: vi.fn(),
+    confirmHold: vi.fn(),
+    releaseHold: vi.fn(),
   },
+  setToken: vi.fn(),
+  setRefreshHandler: vi.fn(),
 }))
 
 vi.mock('./auth/AuthContext', () => ({
@@ -76,14 +83,36 @@ describe('accessibility', () => {
     expect(await axe(container)).toHaveNoViolations()
   })
 
-  it('the booking dialog has no violations', async () => {
+  it('the booking dialog has no violations on the step where seats are chosen', async () => {
     const { container } = render(
       <MemoryRouter>
-        <BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />
+        <BookingDialog event={event} onClose={vi.fn()} onBooked={vi.fn()} />
       </MemoryRouter>,
     )
 
     expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('the review step, with its hold clock, has no violations either', async () => {
+    vi.spyOn(api, 'createHold').mockResolvedValue({
+      id: 'h1',
+      event_id: 'e1',
+      tickets: 1,
+      unit_price: '499.00',
+      status: 'held',
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+    })
+    const { container } = render(
+      <MemoryRouter>
+        <BookingDialog event={event} onClose={vi.fn()} onBooked={vi.fn()} />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByTestId('hold-clock')
+
+    expect(await axe(container)).toHaveNoViolations()
+    vi.restoreAllMocks()
   })
 
   it('the confirm dialog has no violations', async () => {

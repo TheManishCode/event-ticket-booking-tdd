@@ -14,5 +14,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // Each test file gets its own module registry: a `vi.mock` in one file must
+    // never decide what another file's imports resolve to.
+    isolate: true,
+    restoreMocks: true,
   },
 })

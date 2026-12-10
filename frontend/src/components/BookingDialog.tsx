@@ -1,21 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Event } from '../api/types'
+import { api } from '../api/client'
+import type { Booking, Event, Hold } from '../api/types'
 import { clampTickets, formatMoney } from '../lib/rules'
 
 interface Props {
   event: Event
   onClose: () => void
-  onConfirm: (tickets: number) => Promise<void>
+  onBooked: (booking: Booking) => void
+}
+
+/** Seconds left on a hold, floored at zero. */
+function secondsLeft(hold: Hold): number {
+  return Math.max(0, Math.floor((new Date(hold.expires_at).getTime() - Date.now()) / 1000))
+}
+
+function clock(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return `${minutes}:${String(rest).padStart(2, '0')}`
 }
 
 /**
  * Two steps, because there are exactly two decisions: how many seats, and
  * whether to pay for them. The running total and the seat count stay in the
  * footer of both steps so nobody has to remember what they chose.
+ *
+ * Continuing to step two takes a hold, so the seats are out of inventory while
+ * the customer decides to pay: the countdown says how long they have, and
+ * closing, going back or running out of time puts the seats back.
  */
-export function BookingDialog({ event, onClose, onConfirm }: Props) {
+export function BookingDialog({ event, onClose, onBooked }: Props) {
   const [step, setStep] = useState<1 | 2>(1)
   const [tickets, setTickets] = useState(1)
+  const [hold, setHold] = useState<Hold | null>(null)
+  const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ticketsInput = useRef<HTMLInputElement>(null)
@@ -24,6 +42,19 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
   const maxTickets = Math.min(event.seats_available, 20)
   const seats = clampTickets(tickets, event.seats_available)
   const total = formatMoney(Number(event.ticket_price) * seats)
+  const expired = hold !== null && remaining === 0
+
+  function release() {
+    if (hold && hold.status === 'held') {
+      // Best effort: an unreleased hold expires on its own.
+      void api.releaseHold(hold.id).catch(() => {})
+    }
+  }
+
+  function close() {
+    release()
+    onClose()
+  }
 
   // A dialog opened from the keyboard should receive the keyboard, Escape is the
   // expected way out, and focus goes back where it came from on close.
@@ -33,7 +64,7 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
     function onKeyDown(keyEvent: KeyboardEvent) {
       if (keyEvent.key === 'Escape') {
         keyEvent.stopPropagation()
-        onClose()
+        close()
         return
       }
       if (keyEvent.key !== 'Tab' || !dialog.current) return
@@ -58,23 +89,55 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
       document.removeEventListener('keydown', onKeyDown)
       previouslyFocused?.focus?.()
     }
-  }, [onClose])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose, hold])
 
   useEffect(() => {
     if (step === 2) confirmButton.current?.focus()
   }, [step])
 
-  async function confirm() {
+  // The clock is read from the hold's own expiry, not counted down locally, so a
+  // backgrounded tab shows the truth when it comes back.
+  useEffect(() => {
+    if (!hold) return
+    setRemaining(secondsLeft(hold))
+    const timer = window.setInterval(() => setRemaining(secondsLeft(hold)), 1000)
+    return () => window.clearInterval(timer)
+  }, [hold])
+
+  async function startCheckout() {
     setBusy(true)
     setError(null)
     try {
-      await onConfirm(seats)
+      const created = await api.createHold(event.id, seats)
+      setHold(created)
+      setStep(2)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not hold those seats.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirm() {
+    if (!hold) return
+    setBusy(true)
+    setError(null)
+    try {
+      const booking = await api.confirmHold(hold.id)
+      onBooked(booking)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not book those seats.')
     } finally {
       setBusy(false)
     }
+  }
+
+  function back() {
+    release()
+    setHold(null)
+    setStep(1)
   }
 
   return (
@@ -98,7 +161,7 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               className="rounded-lg px-2 py-1 text-sm text-muted hover:text-ink"
               aria-label="Close booking dialog"
             >
@@ -155,20 +218,32 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
               </div>
             </div>
           ) : (
-            <dl className="mt-4 divide-y divide-line rounded-lg border border-line">
-              <div className="flex justify-between px-3 py-2 text-sm">
-                <dt className="text-muted">Seats</dt>
-                <dd className="font-medium">{seats}</dd>
-              </div>
-              <div className="flex justify-between px-3 py-2 text-sm">
-                <dt className="text-muted">Price each</dt>
-                <dd className="font-medium">{formatMoney(event.ticket_price)}</dd>
-              </div>
-              <div className="flex justify-between px-3 py-2 text-sm">
-                <dt className="text-muted">Total</dt>
-                <dd className="font-semibold">{total}</dd>
-              </div>
-            </dl>
+            <>
+              <dl className="mt-4 divide-y divide-line rounded-lg border border-line">
+                <div className="flex justify-between px-3 py-2 text-sm">
+                  <dt className="text-muted">Seats</dt>
+                  <dd className="font-medium">{seats}</dd>
+                </div>
+                <div className="flex justify-between px-3 py-2 text-sm">
+                  <dt className="text-muted">Price each</dt>
+                  <dd className="font-medium">{formatMoney(event.ticket_price)}</dd>
+                </div>
+                <div className="flex justify-between px-3 py-2 text-sm">
+                  <dt className="text-muted">Total</dt>
+                  <dd className="font-semibold">{total}</dd>
+                </div>
+              </dl>
+              <p
+                className={`mt-3 rounded-lg px-3 py-2 text-sm ${expired ? 'bg-danger-soft text-danger' : 'bg-accent-soft text-accent-strong'}`}
+                role="status"
+                aria-live="polite"
+                data-testid="hold-clock"
+              >
+                {expired
+                  ? 'That hold expired and the seats went back. Start again to reserve them.'
+                  : `Seats held for you: ${clock(remaining)} left to confirm.`}
+              </p>
+            </>
           )}
 
           {error && (
@@ -187,26 +262,27 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
             {step === 2 && (
               <button
                 type="button"
-                onClick={() => setStep(1)}
+                onClick={back}
                 className="rounded-lg border border-line px-4 py-2 text-sm"
               >
-                Back
+                {expired ? 'Start again' : 'Back'}
               </button>
             )}
             {step === 1 ? (
               <button
                 type="button"
-                onClick={() => setStep(2)}
-                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong"
+                onClick={startCheckout}
+                disabled={busy}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:bg-line-strong disabled:text-ink-soft"
               >
-                Continue
+                {busy ? 'Holding seats…' : 'Continue'}
               </button>
             ) : (
               <button
                 ref={confirmButton}
                 type="button"
                 onClick={confirm}
-                disabled={busy}
+                disabled={busy || expired}
                 className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:bg-line-strong disabled:text-ink-soft"
               >
                 {busy ? 'Booking…' : 'Confirm booking'}

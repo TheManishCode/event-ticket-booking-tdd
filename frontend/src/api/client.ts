@@ -109,6 +109,17 @@ export const api = {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify({ tickets }),
     }),
+  // Seats are held while the customer checks out, so the last seat cannot be
+  // sold twice between choosing it and confirming it.
+  createHold: (eventId: string, tickets: number) =>
+    request<import('./types').Hold>(`/api/events/${eventId}/hold`, {
+      method: 'POST',
+      body: JSON.stringify({ tickets }),
+    }),
+  confirmHold: (holdId: string) =>
+    request<import('./types').Booking>(`/api/holds/${holdId}/confirm`, { method: 'POST' }),
+  releaseHold: (holdId: string) =>
+    request<import('./types').Hold>(`/api/holds/${holdId}/release`, { method: 'POST' }),
   myBookings: () => request<import('./types').Booking[]>('/api/bookings/me'),
   cancel: (bookingId: string) =>
     request<import('./types').Booking>(`/api/bookings/${bookingId}/cancel`, { method: 'POST' }),

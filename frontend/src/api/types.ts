@@ -37,6 +37,15 @@ export interface Booking {
   cancelled_at: string | null
 }
 
+export interface Hold {
+  id: string
+  event_id: string
+  tickets: number
+  unit_price: string | number
+  status: 'held' | 'confirmed' | 'released' | 'expired'
+  expires_at: string
+}
+
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> }
 }

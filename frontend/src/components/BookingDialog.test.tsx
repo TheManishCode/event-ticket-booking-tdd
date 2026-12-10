@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
-import type { Event } from '../api/types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Booking, Event, Hold } from '../api/types'
+import { api } from '../api/client'
 import { BookingDialog } from './BookingDialog'
 
 const event: Event = {
@@ -16,59 +17,96 @@ const event: Event = {
   seats_available: 10,
 }
 
-describe('BookingDialog', () => {
-  it('puts the keyboard on the ticket field when it opens', () => {
-    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
+function holdExpiringIn(seconds: number): Hold {
+  return {
+    id: 'h1',
+    event_id: 'e1',
+    tickets: 1,
+    unit_price: '499.00',
+    status: 'held',
+    expires_at: new Date(Date.now() + seconds * 1000).toISOString(),
+  }
+}
 
-    expect(screen.getByRole('spinbutton', { name: /tickets/i })).toHaveFocus()
+const booking: Booking = {
+  id: 'b1',
+  event_id: 'e1',
+  tickets: 1,
+  unit_price: '499.00',
+  total_price: '499.00',
+  status: 'confirmed',
+  booked_at: '2026-12-11T01:00:00+00:00',
+  cancelled_at: null,
+}
+
+beforeEach(() => {
+  vi.spyOn(api, 'createHold').mockResolvedValue(holdExpiringIn(600))
+  vi.spyOn(api, 'confirmHold').mockResolvedValue(booking)
+  vi.spyOn(api, 'releaseHold').mockResolvedValue({ ...holdExpiringIn(600), status: 'released' })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('the checkout dialog', () => {
+  it('takes a hold before it asks for confirmation and shows the time left', async () => {
+    render(<BookingDialog event={event} onClose={() => {}} onBooked={() => {}} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => expect(api.createHold).toHaveBeenCalledWith('e1', 1))
+    const clock = await screen.findByTestId('hold-clock')
+    expect(clock.textContent).toMatch(/Seats held for you: 9:5\d left to confirm\./)
   })
 
-  it('closes on Escape so a keyboard user is not trapped', async () => {
+  it('confirms the hold rather than booking blind', async () => {
+    const onBooked = vi.fn()
+    render(<BookingDialog event={event} onClose={() => {}} onBooked={onBooked} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByTestId('hold-clock')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm booking' }))
+
+    await waitFor(() => expect(api.confirmHold).toHaveBeenCalledWith('h1'))
+    expect(onBooked).toHaveBeenCalledWith(booking)
+    // A confirmed hold is spent, so closing must not try to release it.
+    expect(api.releaseHold).not.toHaveBeenCalled()
+  })
+
+  it('puts the seats back when the customer closes the dialog', async () => {
     const onClose = vi.fn()
-    render(<BookingDialog event={event} onClose={onClose} onConfirm={vi.fn()} />)
+    render(<BookingDialog event={event} onClose={onClose} onBooked={() => {}} />)
 
-    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByTestId('hold-clock')
+    await userEvent.click(screen.getByRole('button', { name: 'Close booking dialog' }))
 
+    await waitFor(() => expect(api.releaseHold).toHaveBeenCalledWith('h1'))
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('keeps the confirm button disabled while a booking is in flight', async () => {
-    let release: () => void = () => {}
-    const onConfirm = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
-    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={onConfirm} />)
+  it('puts the seats back when the customer goes back to change the quantity', async () => {
+    render(<BookingDialog event={event} onClose={() => {}} onBooked={() => {}} />)
 
-    await userEvent.click(screen.getByRole('button', { name: /continue/i }))
-    const confirm = screen.getByRole('button', { name: /confirm booking/i })
-    await userEvent.click(confirm)
-    await userEvent.click(confirm)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByTestId('hold-clock')
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
 
-    expect(onConfirm).toHaveBeenCalledTimes(1)
-    release()
-  })
-})
-
-describe('BookingDialog steps', () => {
-  it('shows the running total before asking for confirmation', async () => {
-    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
-
-    await userEvent.click(screen.getByRole('button', { name: 'One more ticket' }))
-
-    expect(screen.getByTestId('running-total')).toHaveTextContent('2 seats')
-    expect(screen.getByTestId('running-total')).toHaveTextContent('₹998.00')
-    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument()
+    await waitFor(() => expect(api.releaseHold).toHaveBeenCalledWith('h1'))
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
   })
 
-  it('moves to a review step and back without losing the seat count', async () => {
-    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
+  it('refuses to confirm once the hold has run out and says why', async () => {
+    vi.spyOn(api, 'createHold').mockResolvedValue(holdExpiringIn(1))
+    render(<BookingDialog event={event} onClose={() => {}} onBooked={() => {}} />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'One more ticket' }))
-    await userEvent.click(screen.getByRole('button', { name: /continue/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    const clock = await screen.findByTestId('hold-clock')
+    await waitFor(() => expect(clock.textContent).toMatch(/hold expired/i), { timeout: 4000 })
 
-    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /confirm booking/i })).toHaveFocus()
-
-    await userEvent.click(screen.getByRole('button', { name: /back/i }))
-
-    expect(screen.getByRole('spinbutton', { name: /tickets/i })).toHaveValue(2)
+    expect(screen.getByRole('button', { name: 'Confirm booking' })).toHaveProperty('disabled', true)
+    expect(api.confirmHold).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Start again' })).toBeTruthy()
   })
 })

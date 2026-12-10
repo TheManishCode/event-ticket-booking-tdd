@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Event } from '../api/types'
+import type { Booking, Event } from '../api/types'
 import { AskPanel } from '../components/AskPanel'
 import { BookingDialog } from '../components/BookingDialog'
 import { EventCard } from '../components/EventCard'
@@ -89,11 +89,9 @@ export function Events() {
     }
   }, [settledQuery, category, venue, dateFrom, maxPrice, reloadKey])
 
-  async function book(tickets: number) {
-    if (!selected) return
-    const key = crypto.randomUUID()
-    await api.book(selected.id, tickets, key)
-    setNotice(`Booked ${tickets} ticket${tickets === 1 ? '' : 's'} for ${selected.name}.`)
+  async function booked(booking: Booking) {
+    const name = selected?.name ?? 'that event'
+    setNotice(`Booked ${booking.tickets} ticket${booking.tickets === 1 ? '' : 's'} for ${name}.`)
     setEvents(await api.listEvents())
   }
 
@@ -297,7 +295,7 @@ export function Events() {
 
       <AskPanel />
 
-      {selected && <BookingDialog event={selected} onClose={() => setSelected(null)} onConfirm={book} />}
+      {selected && <BookingDialog event={selected} onClose={() => setSelected(null)} onBooked={booked} />}
     </div>
   )
 }
