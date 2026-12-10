@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class HoldRequest(BaseModel):
-    tickets: int = Field(ge=1, le=20)
+    tickets: int = Field(ge=1)
 
 
 class HoldResponse(BaseModel):

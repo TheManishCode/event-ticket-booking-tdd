@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     ticket_link_key_previous: str = ""
     ticket_link_minutes: int = 60 * 24 * 7
     # Public endpoints do work per call, so they are metered per caller address.
+    # One order is a real order: the dialog and the API agree on this number.
+    max_tickets_per_booking: int = 20
     public_rate_limit_requests: int = 30
     public_rate_limit_window_seconds: int = 60
     # Addresses whose X-Forwarded-For header is believed: a proxy on the compose

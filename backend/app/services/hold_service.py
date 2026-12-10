@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.booking import STATUS_CONFIRMED, Booking
 from app.models.event import Event
@@ -59,6 +60,14 @@ def reap_expired(session: Session, *, now: datetime | None = None) -> int:
 
 
 def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets: int) -> Hold:
+    ceiling = get_settings().max_tickets_per_booking
+    if tickets > ceiling:
+        raise AppError(
+            "TOO_MANY_TICKETS",
+            f"You can book up to {ceiling} seats at a time.",
+            400,
+            {"requested": tickets, "max": ceiling},
+        )
     expire_due(session, event_id=event_id)
     event = event_repository.get(session, event_id)
     if event is None:

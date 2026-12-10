@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 
 
 class BookRequest(BaseModel):
-    tickets: int = Field(ge=1, le=1000)
+    # Zero and negative are refused here; the ceiling lives in the service so the
+    # caller gets a sentence rather than a schema error.
+    tickets: int = Field(ge=1)
 
 
 class BookingResponse(BaseModel):

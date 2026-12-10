@@ -261,3 +261,60 @@ def test_the_event_list_shows_the_seats_a_booking_took(
     # A list that still says 10 after a booking of 2 is the defect this pins.
     assert listed["seats_available"] == 8
     assert detail["seats_available"] == 8
+
+
+def test_more_than_twenty_tickets_in_one_booking_is_refused(
+    client: TestClient, user_headers: dict, admin_headers: dict
+) -> None:
+    big = client.post(
+        "/api/events",
+        json={
+            "event_code": "BIG-1",
+            "name": "Big Room",
+            "venue": "Bengaluru",
+            "category": "concert",
+            "starts_at": "2030-06-01T18:30:00+00:00",
+            "ticket_price": "100.00",
+            "seats_total": 500,
+        },
+        headers=admin_headers,
+    ).json()
+
+    response = client.post(f"/api/events/{big['id']}/book", json={"tickets": 21}, headers=user_headers)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "TOO_MANY_TICKETS"
+    assert client.get(f"/api/events/{big['id']}").json()["seats_available"] == 500
+
+
+def test_twenty_tickets_is_allowed(client: TestClient, user_headers: dict, admin_headers: dict) -> None:
+    big = client.post(
+        "/api/events",
+        json={
+            "event_code": "BIG-2",
+            "name": "Big Room Two",
+            "venue": "Bengaluru",
+            "category": "concert",
+            "starts_at": "2030-06-02T18:30:00+00:00",
+            "ticket_price": "100.00",
+            "seats_total": 500,
+        },
+        headers=admin_headers,
+    ).json()
+
+    response = client.post(f"/api/events/{big['id']}/book", json={"tickets": 20}, headers=user_headers)
+
+    assert response.status_code == 201
+    assert response.json()["tickets"] == 20
+
+
+@pytest.mark.parametrize("tickets", [0, -1, -20])
+def test_zero_and_negative_tickets_are_refused_not_treated_as_one(
+    client: TestClient, user_headers: dict, event: dict, tickets: int
+) -> None:
+    response = client.post(
+        f"/api/events/{event['id']}/book", json={"tickets": tickets}, headers=user_headers
+    )
+
+    assert response.status_code == 422
+    assert client.get(f"/api/events/{event['id']}").json()["seats_available"] == 10

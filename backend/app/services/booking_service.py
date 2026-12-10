@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
@@ -25,6 +26,8 @@ def book(
     idempotency_key: str | None = None,
 ) -> Booking:
     """Book tickets for an event, or explain precisely why that is not possible."""
+    _refuse_too_many(tickets)
+
     if idempotency_key:
         existing = booking_repository.find_by_idempotency_key(session, user_id, idempotency_key)
         if existing is not None:
@@ -60,6 +63,18 @@ def book(
         raise
     session.refresh(booking)
     return booking
+
+
+def _refuse_too_many(tickets: int) -> None:
+    """The ceiling is a server rule, not a dialog hint a direct call can ignore."""
+    ceiling = get_settings().max_tickets_per_booking
+    if tickets > ceiling:
+        raise AppError(
+            "TOO_MANY_TICKETS",
+            f"You can book up to {ceiling} seats at a time.",
+            400,
+            {"requested": tickets, "max": ceiling},
+        )
 
 
 def _booking_conflict(session: Session, event_id: uuid.UUID, tickets: int) -> AppError:
