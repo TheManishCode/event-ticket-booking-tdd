@@ -39,13 +39,14 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
       const link = await api.issueTicketLink(booking.id)
       const url = `${window.location.origin}/tickets/${link.token}`
       setLinkFor(booking.id)
+      setManualLink(url)
       try {
         await navigator.clipboard.writeText(url)
         setCopied(booking.id)
       } catch {
         // A browser can refuse the clipboard (insecure context, no permission).
-        // The link still has to be usable, so it is shown instead of lost.
-        setManualLink(url)
+        // The link is on screen either way, so nothing is lost.
+        setCopied(null)
       }
     } catch (err) {
       setLinkError(err instanceof Error ? err.message : 'Could not create an admission link.')
@@ -66,7 +67,10 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
             onFocus={(focusEvent) => focusEvent.currentTarget.select()}
             className="mt-1 w-full rounded-lg border border-line px-3 py-2 font-mono text-xs"
           />
-          <p className="mt-1 text-xs text-muted">Copy it by hand. It works once and then expires.</p>
+          <p className="mt-1 text-xs text-muted">
+            {copied ? 'Copied to the clipboard. ' : 'Copy it by hand. '}
+            It works once and then expires.
+          </p>
         </div>
       )}
       {linkError && (
