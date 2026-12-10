@@ -131,7 +131,7 @@ export function Events() {
               type="search"
               value={query}
               onChange={(changeEvent) => write({ q: changeEvent.target.value })}
-              placeholder="Search events, venues or categories"
+              placeholder="Search events or venues"
               className="w-full bg-transparent text-base outline-none placeholder:text-muted"
             />
             {query && (

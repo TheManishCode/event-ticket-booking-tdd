@@ -56,8 +56,9 @@ function Navigation() {
         </nav>
       </header>
 
-      {/* On a phone the navigation moves to where a thumb is, and the header keeps
-          only the wordmark and the one action that matters. */}
+      {/* On a phone the navigation moves to where a thumb is. With a single
+          destination there is nothing to navigate between, so it stays hidden. */}
+      {user && (
       <nav
         aria-label="Primary"
         className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper sm:hidden"
@@ -103,6 +104,7 @@ function Navigation() {
           )}
         </ul>
       </nav>
+      )}
     </>
   )
 }
