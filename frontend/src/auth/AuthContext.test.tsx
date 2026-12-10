@@ -78,3 +78,41 @@ describe('restoring a session on load', () => {
     expect(screen.getByTestId('user')).toHaveTextContent('none')
   })
 })
+
+describe('a session that ends elsewhere', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('signs this tab out on its next request instead of retrying forever', async () => {
+    const fetchMock = vi
+      .fn()
+      // first load: the session is alive
+      .mockResolvedValueOnce(new Response(JSON.stringify(session), { status: 200 }))
+      // the next request: the session was revoked in another tab or by an admin
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 'SESSION_REVOKED', message: 'Your session has ended. Please sign in again.' },
+          }),
+          { status: 401 },
+        ),
+      )
+      // the refresh that follows: the cookie is dead too
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'INVALID_TOKEN', message: 'no' } }), {
+          status: 401,
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp()
+    expect(await screen.findByText('asha@example.com')).toBeInTheDocument()
+
+    const { api } = await import('../api/client')
+    await expect(api.myBookings()).rejects.toBeInstanceOf(Error)
+
+    expect(await screen.findByTestId('user')).toHaveTextContent('none')
+    expect(screen.getByTestId('ended')).toHaveTextContent('true')
+    // One refresh attempt, not a loop: a revoked session cannot be refreshed.
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+})
