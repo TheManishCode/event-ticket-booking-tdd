@@ -19,12 +19,25 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/booking
       JWT_SECRET: local-development-secret-change-me-please
-      ACCESS_TOKEN_MINUTES: "60"
+      ACCESS_TOKEN_MINUTES: "15"
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     ports:
       - "8000:8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "5173:80"
 
 volumes:
   pgdata:

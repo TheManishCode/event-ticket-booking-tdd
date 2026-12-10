@@ -37,14 +37,20 @@ user so a retried booking does not take a second set of seats.
 ### Everything in containers
 
 ```bash
-cp backend/.env.example backend/.env      # then set a real JWT_SECRET
 docker compose up --build
 ```
 
-The API applies migrations and seeds demo data on start.
+One command starts three services: PostgreSQL, the API, and an nginx container
+serving the built SPA and proxying `/api` to the API. The API applies migrations
+and seeds the demo accounts and events on start, and the SPA waits for the API to
+report healthy.
 
+- App: http://localhost:5173
 - API: http://localhost:8000 (OpenAPI at `/docs`)
-- Frontend: http://localhost:5173
+
+`JWT_SECRET` and the demo passwords in `docker-compose.yml` are local development
+values. Change them before running this anywhere shared; the API refuses to start
+in production with the placeholder secret.
 
 ### Demo accounts
 
@@ -58,6 +64,14 @@ These are development defaults from `backend/scripts/seed.py`. Override them wit
 and never reuse them anywhere real.
 
 ### Without containers
+
+Start a PostgreSQL 16 first; the API and its tests both talk to a real server.
+
+```bash
+docker run --rm -d --name kata-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=booking -p 5432:5432 postgres:16
+```
+
+Then:
 
 ```bash
 # API
