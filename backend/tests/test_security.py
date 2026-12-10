@@ -1,0 +1,321 @@
+"""Security behaviour: token shape, uniform failures, throttling, headers, CORS.
+
+Each test names the control it covers so a reviewer can map a failure back to a
+risk rather than to an implementation detail.
+"""
+
+import logging
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.core.rate_limit import login_limiter
+from app.main import create_app
+
+PASSWORD = "correct horse battery"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def register(client: TestClient, email: str = "asha@example.com", password: str = PASSWORD) -> None:
+    client.post("/api/auth/register", json={"email": email, "password": password})
+
+
+def login(client: TestClient, email: str = "asha@example.com", password: str = PASSWORD):
+    return client.post("/api/auth/login", json={"email": email, "password": password})
+
+
+@pytest.fixture(autouse=True)
+def reset_limiter():
+    login_limiter.reset()
+    yield
+    login_limiter.reset()
+
+
+# --- Token handling -------------------------------------------------------
+
+
+def test_login_issues_a_short_lived_access_token_and_a_refresh_token(client: TestClient) -> None:
+    register(client)
+
+    body = login(client).json()
+
+    assert body["token_type"] == "bearer"
+    assert body["expires_in"] == get_settings().access_token_minutes * 60
+    assert body["expires_in"] <= 15 * 60
+    assert body["refresh_token"]
+
+
+def test_refresh_token_returns_a_working_access_token(client: TestClient) -> None:
+    register(client)
+    refresh_token = login(client).json()["refresh_token"]
+
+    response = client.post("/api/auth/refresh", json={"refresh_token": refresh_token})
+
+    assert response.status_code == 200
+    access_token = response.json()["access_token"]
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {access_token}"}).status_code == 200
+
+
+def test_a_refresh_token_is_not_accepted_as_a_bearer_token(client: TestClient) -> None:
+    register(client)
+    refresh_token = login(client).json()["refresh_token"]
+
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {refresh_token}"})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_TOKEN"
+
+
+def test_an_expired_access_token_is_rejected_with_a_specific_code(client: TestClient) -> None:
+    register(client)
+    settings = get_settings()
+    expired = jwt.encode(
+        {
+            "sub": "00000000-0000-0000-0000-000000000001",
+            "type": "access",
+            "iat": datetime.now(timezone.utc) - timedelta(hours=2),
+            "exp": datetime.now(timezone.utc) - timedelta(hours=1),
+        },
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired}"})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "TOKEN_EXPIRED"
+
+
+def test_a_token_signed_with_another_algorithm_is_rejected(client: TestClient) -> None:
+    register(client)
+    settings = get_settings()
+    forged = jwt.encode(
+        {
+            "sub": "00000000-0000-0000-0000-000000000001",
+            "type": "access",
+            "iat": datetime.now(timezone.utc),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        settings.jwt_secret,
+        algorithm="HS512",
+    )
+
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"})
+
+    assert response.status_code == 401
+
+
+def test_a_token_without_an_expiry_claim_is_rejected(client: TestClient) -> None:
+    settings = get_settings()
+    forged = jwt.encode(
+        {"sub": "00000000-0000-0000-0000-000000000001", "type": "access"},
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"})
+
+    assert response.status_code == 401
+
+
+# --- No account enumeration on login -------------------------------------
+
+
+def test_login_fails_identically_for_an_unknown_email_and_a_wrong_password(client: TestClient) -> None:
+    register(client)
+
+    unknown = login(client, email="nobody@example.com")
+    wrong = login(client, password="definitely not it")
+
+    assert unknown.status_code == wrong.status_code == 401
+    assert unknown.json() == wrong.json()
+
+
+# --- Mass assignment ------------------------------------------------------
+
+
+def test_registration_ignores_a_role_chosen_by_the_caller(client: TestClient) -> None:
+    response = client.post(
+        "/api/auth/register",
+        json={"email": "sneaky@example.com", "password": PASSWORD, "role": "admin"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["role"] == "user"
+
+
+# --- Throttling and lockout ----------------------------------------------
+
+
+def test_repeated_failed_logins_are_throttled_with_a_retry_after(client: TestClient) -> None:
+    register(client)
+    for _ in range(get_settings().auth_max_attempts):
+        assert login(client, password="wrong password").status_code == 401
+
+    blocked = login(client, password="wrong password")
+
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+    assert blocked.json()["error"]["code"] == "TOO_MANY_ATTEMPTS"
+
+
+def test_throttling_also_covers_a_correct_password_while_the_window_is_open(client: TestClient) -> None:
+    register(client)
+    for _ in range(get_settings().auth_max_attempts):
+        login(client, password="wrong password")
+
+    assert login(client).status_code == 429
+
+
+def test_a_successful_login_clears_the_failure_count(client: TestClient) -> None:
+    register(client)
+    for _ in range(get_settings().auth_max_attempts - 1):
+        login(client, password="wrong password")
+    assert login(client).status_code == 200
+
+    for _ in range(get_settings().auth_max_attempts - 1):
+        assert login(client, password="wrong password").status_code == 401
+
+
+# --- Response headers -----------------------------------------------------
+
+
+def test_api_responses_carry_the_hardening_headers(client: TestClient) -> None:
+    response = client.get("/health")
+
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    assert response.headers["Permissions-Policy"]
+
+
+def test_token_responses_are_not_cached(client: TestClient) -> None:
+    register(client)
+
+    response = login(client)
+
+    assert "no-store" in response.headers["Cache-Control"]
+
+
+def test_strict_transport_security_is_set_only_over_https(client: TestClient) -> None:
+    plain = client.get("/health")
+    forwarded = client.get("/health", headers={"X-Forwarded-Proto": "https"})
+
+    assert "Strict-Transport-Security" not in plain.headers
+    assert "max-age=" in forwarded.headers["Strict-Transport-Security"]
+
+
+# --- CORS ----------------------------------------------------------------
+
+
+@pytest.fixture
+def cors_client(monkeypatch) -> TestClient:
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173")
+    get_settings.cache_clear()
+    app = create_app()
+    yield TestClient(app)
+    get_settings.cache_clear()
+
+
+def test_an_allowed_origin_is_echoed_back(cors_client: TestClient) -> None:
+    response = cors_client.options(
+        "/api/auth/login",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
+
+
+def test_an_unlisted_origin_gets_no_cors_grant(cors_client: TestClient) -> None:
+    response = cors_client.options(
+        "/api/auth/login",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"},
+    )
+
+    assert "Access-Control-Allow-Origin" not in response.headers
+
+
+# --- Configuration guards -------------------------------------------------
+
+
+def test_a_weak_jwt_secret_refuses_to_start_in_production(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("JWT_SECRET", "short")
+    get_settings.cache_clear()
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        create_app()
+
+    get_settings.cache_clear()
+
+
+# --- Log hygiene ---------------------------------------------------------
+
+
+def test_the_log_filter_removes_bearer_tokens() -> None:
+    from app.core.logging import RedactingFilter
+
+    record = logging.LogRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s %s" 200',
+        args=("1.2.3.4:1", "GET", "/api/auth/me"),
+        exc_info=None,
+    )
+    record.headers = {"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.secret.signature"}
+
+    RedactingFilter().filter(record)
+
+    assert "secret.signature" not in str(record.__dict__)
+
+
+# --- Repository hygiene that CI can check cheaply ------------------------
+
+
+def _read(path: str) -> str:
+    return (PROJECT_ROOT / path).read_text(encoding="utf-8")
+
+
+def test_no_sql_is_built_with_string_interpolation() -> None:
+    offenders = []
+    for source in (PROJECT_ROOT / "backend" / "app").rglob("*.py"):
+        text = source.read_text(encoding="utf-8")
+        if re.search(r"(text|execute)\(\s*f['\"]", text):
+            offenders.append(str(source.relative_to(PROJECT_ROOT)))
+    assert offenders == []
+
+
+def test_the_container_runs_as_a_non_root_user() -> None:
+    dockerfile = _read("backend/Dockerfile")
+    users = re.findall(r"^USER\s+(\S+)", dockerfile, flags=re.MULTILINE)
+
+    assert users, "the image never drops privileges"
+    assert users[-1] not in {"root", "0"}
+
+
+def test_ci_scans_dependencies_for_known_vulnerabilities() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+
+    assert "pip-audit" in workflow
+    assert "npm audit" in workflow
+
+
+def test_the_env_example_holds_no_real_secret() -> None:
+    example = _read("backend/.env.example")
+
+    assert "JWT_SECRET=" in example
+    assert "change" in example.lower() or "replace" in example.lower()
