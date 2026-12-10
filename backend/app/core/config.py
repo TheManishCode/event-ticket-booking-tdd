@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
-    # Off by default: the assessed booking behaviour is unaffected unless this is on.
-    hold_enabled: bool = False
+    # On by default: seats are reserved while the customer checks out, so two
+    # people cannot both reach a payment step for the same last seat.
+    hold_enabled: bool = True
     # 32 bytes, base64url. Empty in development so a fresh clone starts; the
     # production guard refuses to boot without it.
     ticket_link_key: str = ""

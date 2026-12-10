@@ -74,11 +74,25 @@ def hold_client(monkeypatch, db_session):
 # --- the flag -------------------------------------------------------------
 
 
-def test_holds_are_not_offered_when_the_flag_is_off(client: TestClient, admin_headers: dict) -> None:
-    event = make_event(client, admin_headers)
-    user_headers = headers(client)
+def test_holds_are_not_offered_when_the_flag_is_off(
+    client: TestClient, admin_headers: dict, db_session, monkeypatch
+) -> None:
+    """Holds are on by default now; the switch still has to work for anyone who wants it off."""
+    from app.core.db import get_session
+    from app.main import create_app
 
-    response = client.post(f"/api/events/{event['id']}/hold", json={"tickets": 1}, headers=user_headers)
+    monkeypatch.setenv("HOLD_ENABLED", "false")
+    get_settings.cache_clear()
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+    with TestClient(app) as off_client:
+        event = make_event(off_client, admin_headers)
+        user_headers = headers(off_client)
+        response = off_client.post(
+            f"/api/events/{event['id']}/hold", json={"tickets": 1}, headers=user_headers
+        )
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
 
     assert response.status_code == 404
 
