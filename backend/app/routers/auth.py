@@ -2,8 +2,9 @@
 
 import logging
 import time
+import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -16,6 +17,7 @@ from app.core.rate_limit import (
     login_limiter,
 )
 from app.core.security import (
+    TOKEN_TYPE_ACCESS,
     TOKEN_TYPE_REFRESH,
     create_access_token,
     create_refresh_token,
@@ -25,12 +27,13 @@ from app.core.security import (
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
+    LogoutRequest,
     RefreshRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
 )
-from app.services import auth_service
+from app.services import auth_service, session_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -42,13 +45,23 @@ def _client_ip(request: Request) -> str:
     return caller_address(request)
 
 
-def _token_response(user: User) -> TokenResponse:
+def _token_response(session: Session, user: User, session_id: uuid.UUID) -> TokenResponse:
+    """Mint the pair for an existing session. The refresh token it returns is the
+    one the session is keyed on, so the caller stores the hash of what it sends."""
+    refresh_token = create_refresh_token(user, session_id)
+    session_service.store_refresh(session, session_id, refresh_token)
     return TokenResponse(
-        access_token=create_access_token(user),
-        refresh_token=create_refresh_token(user),
+        access_token=create_access_token(user, session_id),
+        refresh_token=refresh_token,
         expires_in=get_settings().access_token_minutes * 60,
         user=UserResponse.model_validate(user),
     )
+
+
+def _new_session_response(session: Session, user: User) -> TokenResponse:
+    """Open a session on sign-in and return tokens bound to it."""
+    record = session_service.start(session, user_id=user.id)
+    return _token_response(session, user, record.id)
 
 
 def _pause(seconds: float) -> None:
@@ -102,14 +115,19 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
         raise
     account_backoff.clear(account_key)
     address_failures.clear(address_key)
-    return _token_response(user)
+    return _new_session_response(session, user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(
     payload: RefreshRequest, request: Request, session: Session = Depends(get_session)
 ) -> TokenResponse:
-    """Trade a refresh token for a fresh short-lived access token."""
+    """Trade a refresh token for a new pair, rotating the one presented.
+
+    Rotation is what makes a copied refresh token useful only until the real
+    device next refreshes; after that the copy is a replay, and a replay ends the
+    session rather than handing the thief a fresh pair.
+    """
     keys = [f"refresh:ip:{_client_ip(request)}"]
     _guard(keys)
     login_limiter.record_failure(keys[0])
@@ -117,12 +135,49 @@ def refresh(
     user = session.get(User, _user_id(claims))
     if user is None:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
-    return _token_response(user)
+    record = session_service.rotate(
+        session,
+        refresh_token=payload.refresh_token,
+        new_refresh_token=create_refresh_token(user, _as_session_id(claims)),
+    )
+    return _token_response(session, user, record.id)
+
+
+@router.post("/logout", status_code=204)
+def logout(
+    request: Request,
+    payload: LogoutRequest | None = None,
+    session: Session = Depends(get_session),
+) -> Response:
+    """End the session behind this token, so signing out means something.
+
+    A caller whose access token has already expired can still present the refresh
+    token, because otherwise the browser's copy would stay live for its full life.
+    """
+    credentials = request.headers.get("authorization", "")
+    if credentials.lower().startswith("bearer "):
+        try:
+            claims = decode_token(credentials[7:], expected_type=TOKEN_TYPE_ACCESS)
+        except AppError:
+            claims = None
+        if claims and claims.get("sid"):
+            session_service.revoke(session, _as_session_id(claims))
+    if payload is not None and payload.refresh_token:
+        session_service.revoke_by_refresh_token(session, payload.refresh_token)
+    return Response(status_code=204)
+
+
+def _as_session_id(claims: dict) -> uuid.UUID | None:
+    value = claims.get("sid")
+    if not value:
+        return None
+    try:
+        return uuid.UUID(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _user_id(claims: dict):
-    import uuid
-
     try:
         return uuid.UUID(claims["sub"])
     except (KeyError, ValueError) as exc:

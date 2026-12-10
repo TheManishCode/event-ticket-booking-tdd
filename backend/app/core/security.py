@@ -48,7 +48,7 @@ def dummy_password_hash() -> str:
     return _hasher.hash("timing-equalisation-placeholder")
 
 
-def _issue(user: User, token_type: str, minutes: int) -> str:
+def _issue(user: User, token_type: str, minutes: int, session_id: uuid.UUID | None = None) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
@@ -58,15 +58,17 @@ def _issue(user: User, token_type: str, minutes: int) -> str:
         "exp": now + timedelta(minutes=minutes),
         "jti": uuid.uuid4().hex,
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def create_access_token(user: User) -> str:
-    return _issue(user, TOKEN_TYPE_ACCESS, get_settings().access_token_minutes)
+def create_access_token(user: User, session_id: uuid.UUID | None = None) -> str:
+    return _issue(user, TOKEN_TYPE_ACCESS, get_settings().access_token_minutes, session_id)
 
 
-def create_refresh_token(user: User) -> str:
-    return _issue(user, TOKEN_TYPE_REFRESH, get_settings().refresh_token_minutes)
+def create_refresh_token(user: User, session_id: uuid.UUID | None = None) -> str:
+    return _issue(user, TOKEN_TYPE_REFRESH, get_settings().refresh_token_minutes, session_id)
 
 
 def decode_token(token: str, *, expected_type: str) -> dict:
@@ -108,7 +110,21 @@ def get_current_user(
     user = session.get(User, user_id)
     if user is None:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
+    # A token is only as good as the session behind it: signing out has to mean
+    # something before the access token's own expiry.
+    from app.services import session_service
+
+    session_id = payload.get("sid")
+    if session_id is None or session_service.live(session, _as_uuid(session_id)) is None:
+        raise AppError("SESSION_REVOKED", "That session has ended. Please sign in again.", 401)
     return user
+
+
+def _as_uuid(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except (TypeError, ValueError) as exc:
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

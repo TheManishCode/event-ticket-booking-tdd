@@ -38,3 +38,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+
+
+class LogoutRequest(BaseModel):
+    """The refresh token, so a session can be ended after its access token expired."""
+
+    refresh_token: str | None = None

@@ -34,6 +34,7 @@ All checks passed!
 | `test_retrieval.py` | 9 | the retrieval evaluation: 21 questions, precision@3 and refusal accuracy |
 | `test_index_cache.py` | 3 | one index build per unchanged catalogue, a rebuild on a new event and on a seat change |
 | `test_security.py` | 24 | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
+| `test_sessions.py` | 8 | tokens carry their session id, logout ends the access token at once, logout works from the refresh token alone, one device signing out leaves another signed in, a rotated refresh token works once, a replay is refused and ends the session, rotation extends the refresh life, and a token with no session id is refused |
 | `test_seed.py` | 1 | every demo account in this README can register and sign in through the API |
 
 ## Frontend
