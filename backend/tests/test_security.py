@@ -311,6 +311,7 @@ def test_ci_scans_dependencies_for_known_vulnerabilities() -> None:
 
     assert "pip-audit" in workflow
     assert "npm audit" in workflow
+    assert "docker compose up" in workflow, "the README's cold start is not exercised anywhere"
 
 
 def test_the_env_example_holds_no_real_secret() -> None:

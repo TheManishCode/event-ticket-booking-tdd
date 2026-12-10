@@ -65,3 +65,31 @@ jobs:
         run: npm test -- --run
       - name: Build
         run: npm run build
+
+  compose:
+    # The README's cold start, executed on a runner that has Docker, so the claim
+    # "docker compose up gives you the app" is checked rather than asserted.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot the stack the way the README says
+        run: docker compose up --build -d
+      - name: Wait for the SPA to answer
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/ || true)
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 3
+          done
+          echo "the SPA never answered on 5173"; exit 1
+      - name: The documented demo login works through the SPA's proxy
+        run: |
+          curl -sf -X POST http://localhost:5173/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"asha@kata.dev","password":"user-password-123"}' | grep -q access_token
+      - name: Show container logs when something failed
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
