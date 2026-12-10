@@ -12,7 +12,9 @@ import threading
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
+from app.core.errors import AppError
 from app.core.security import hash_password
 from app.models.user import ROLE_ADMIN, User
 from app.services import ticket_link_service
@@ -220,11 +222,21 @@ def test_two_simultaneous_uses_admit_exactly_one(
     token = ticket_link_service.issue(db_session, booking_id=booking["id"], ttl_minutes=60).token
     results: list[bool] = []
     lock = threading.Lock()
+    factory = sessionmaker(bind=db_session.get_bind(), future=True)
 
     def consume() -> None:
-        outcome = ticket_link_service.consume(db_session, token)
+        # A session is not thread-safe, so each thread gets its own; the single
+        # use rule has to hold at the database, not in the process.
+        try:
+            with factory() as thread_session:
+                ticket_link_service.consume(thread_session, token)
+        except AppError as error:
+            assert error.code == "ticket_link_used"
+            admitted = False
+        else:
+            admitted = True
         with lock:
-            results.append(outcome is not None)
+            results.append(admitted)
 
     threads = [threading.Thread(target=consume) for _ in range(2)]
     for thread in threads:
@@ -242,3 +254,21 @@ def test_the_payload_is_encrypted_not_merely_signed(link_keys, db_session, booki
     assert header["alg"] == "dir"
     assert header["enc"] == "A256GCM"
     assert len(issued.token.split(".")) == 5
+
+
+def test_production_refuses_to_boot_without_a_link_key(monkeypatch) -> None:
+    from app.core.config import Settings
+
+    settings = Settings(environment="production", jwt_secret="x" * 40, ticket_link_key="")
+
+    with pytest.raises(RuntimeError, match="TICKET_LINK_KEY"):
+        settings.assert_startable()
+
+
+def test_a_key_of_the_wrong_length_is_refused_rather_than_padded() -> None:
+    short = base64.urlsafe_b64encode(b"too short").decode().rstrip("=")
+
+    with pytest.raises(AppError) as raised:
+        ticket_link_service._decode_key(short)
+
+    assert raised.value.code == "ticket_link_misconfigured"

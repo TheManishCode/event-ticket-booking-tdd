@@ -1,0 +1,204 @@
+"""Single-use admission links.
+
+A link is a JWE compact token: `dir` key management with A256GCM content
+encryption (both Recommended by RFC 7518), so the booking id, the event and the
+seat count travel encrypted rather than merely signed. The `jti` claim is
+recorded when the link is issued and consumed with a single conditional UPDATE,
+which is what makes it single use even when two requests arrive together.
+
+Keys rotate: `TICKET_LINK_KEY` signs new links, `TICKET_LINK_KEY_PREVIOUS`
+keeps verifying links issued before the rotation until they expire.
+"""
+
+import base64
+import hashlib
+import json
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from jwcrypto import jwe, jwk
+from jwcrypto.common import JWException
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.models.booking import STATUS_CONFIRMED, Booking
+from app.models.event import Event
+from app.models.ticket_link import TicketLink
+
+ALGORITHM = "dir"
+ENCRYPTION = "A256GCM"
+AUDIENCE = "ticket-link"
+
+
+@dataclass(frozen=True)
+class IssuedLink:
+    token: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class TicketView:
+    booking_id: uuid.UUID
+    event_name: str
+    venue: str
+    starts_at: datetime
+    tickets: int
+    status: str
+
+
+def _decode_key(raw: str) -> bytes:
+    padded = raw + "=" * (-len(raw) % 4)
+    try:
+        key = base64.urlsafe_b64decode(padded)
+    except (ValueError, TypeError) as error:
+        raise AppError(
+            "ticket_link_misconfigured", "The ticket link key is not valid base64.", 500
+        ) from error
+    if len(key) != 32:
+        raise AppError(
+            "ticket_link_misconfigured",
+            "The ticket link key must be 32 bytes for A256GCM.",
+            500,
+        )
+    return key
+
+
+def _keyring() -> list[tuple[str, jwk.JWK]]:
+    """Current key first, then the previous one, each with a stable key id."""
+    settings = get_settings()
+    ring: list[tuple[str, jwk.JWK]] = []
+    for raw in (settings.ticket_link_key, settings.ticket_link_key_previous):
+        if not raw:
+            continue
+        key = _decode_key(raw)
+        kid = hashlib.sha256(key).hexdigest()[:16]
+        ring.append((kid, jwk.JWK(kty="oct", k=base64.urlsafe_b64encode(key).decode().rstrip("="))))
+    if not ring:
+        raise AppError(
+            "ticket_link_misconfigured",
+            "TICKET_LINK_KEY is not configured, so links cannot be issued or verified.",
+            500,
+        )
+    return ring
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def issue(session: Session, *, booking_id: uuid.UUID, ttl_minutes: int | None = None) -> IssuedLink:
+    """Issue one link for one booking."""
+    booking = session.get(Booking, booking_id)
+    if booking is None:
+        raise AppError("booking_not_found", "That booking does not exist.", 404)
+    if booking.status != STATUS_CONFIRMED:
+        raise AppError("booking_cancelled", "A cancelled booking cannot be admitted.", 409)
+
+    settings = get_settings()
+    minutes = settings.ticket_link_minutes if ttl_minutes is None else ttl_minutes
+    kid, key = _keyring()[0]
+    issued_at = _now()
+    expires_at = issued_at + timedelta(minutes=minutes)
+    jti = secrets.token_urlsafe(16)
+
+    claims = {
+        "jti": jti,
+        "bid": str(booking.id),
+        "iat": int(issued_at.timestamp()),
+        "exp": int(expires_at.timestamp()),
+        "aud": AUDIENCE,
+    }
+    protected = json.dumps({"alg": ALGORITHM, "enc": ENCRYPTION, "kid": kid, "cty": "JWT"})
+    envelope = jwe.JWE(json.dumps(claims).encode(), protected=protected)
+    envelope.add_recipient(key)
+    token = envelope.serialize(compact=True)
+
+    session.add(TicketLink(jti=jti, booking_id=booking.id, expires_at=expires_at))
+    session.commit()
+    return IssuedLink(token=token, expires_at=expires_at)
+
+
+def _decrypt(token: str) -> dict:
+    """Decrypt and validate the envelope, then the claims."""
+    parts = token.split(".")
+    if len(parts) != 5:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    try:
+        header = json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+    except (ValueError, TypeError) as error:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400) from error
+
+    # Never let the token choose the algorithm: only the two we issue are accepted.
+    if header.get("alg") != ALGORITHM or header.get("enc") != ENCRYPTION:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+
+    candidates = _keyring()
+    candidates.sort(key=lambda item: item[0] != header.get("kid"))
+    payload = None
+    for _, key in candidates:
+        try:
+            envelope = jwe.JWE()
+            envelope.deserialize(token, key=key)
+            payload = envelope.payload
+            break
+        except (JWException, ValueError, KeyError):
+            continue
+    if payload is None:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+
+    try:
+        claims = json.loads(payload)
+    except ValueError as error:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400) from error
+
+    if claims.get("aud") != AUDIENCE or not claims.get("jti") or not claims.get("bid"):
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    if int(claims.get("exp", 0)) <= int(_now().timestamp()):
+        raise AppError("ticket_link_expired", "That ticket link has expired.", 410)
+    return claims
+
+
+def consume(session: Session, token: str) -> TicketView:
+    """Mark the link used and return what the door needs to see."""
+    claims = _decrypt(token)
+    jti = claims["jti"]
+
+    consumed = session.execute(
+        update(TicketLink)
+        .where(TicketLink.jti == jti, TicketLink.used_at.is_(None))
+        .values(used_at=func.now())
+        .returning(TicketLink.booking_id)
+    ).first()
+    if consumed is None:
+        known = session.get(TicketLink, jti)
+        if known is not None and known.used_at is not None:
+            raise AppError("ticket_link_used", "That ticket link has already been used.", 410)
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    session.commit()
+
+    booking = session.get(Booking, consumed.booking_id)
+    if booking is None:
+        raise AppError("ticket_link_invalid", "That ticket link is not readable.", 400)
+    event = session.get(Event, booking.event_id)
+    return TicketView(
+        booking_id=booking.id,
+        event_name=event.name if event else "",
+        venue=event.venue if event else "",
+        starts_at=event.starts_at if event else booking.booked_at,
+        tickets=booking.tickets,
+        status=booking.status,
+    )
+
+
+def issue_for_owner(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> IssuedLink:
+    """Only the person who booked may mint a link, and a stranger learns nothing."""
+    booking = session.scalar(
+        select(Booking).where(Booking.id == booking_id, Booking.user_id == user_id)
+    )
+    if booking is None:
+        raise AppError("booking_not_found", "That booking does not exist.", 404)
+    return issue(session, booking_id=booking.id)

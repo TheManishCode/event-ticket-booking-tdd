@@ -6,3 +6,4 @@ from app.models.user import User
 
 __all__ = ["Booking", "Event", "User"]
 from app.models.hold import Hold  # noqa: F401
+from app.models.ticket_link import TicketLink  # noqa: F401

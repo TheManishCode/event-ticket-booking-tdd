@@ -20,6 +20,8 @@ services:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/booking
       JWT_SECRET: local-development-secret-change-me-please
       ACCESS_TOKEN_MINUTES: "15"
+      # Local only. Production refuses to start without a real 32-byte key.
+      TICKET_LINK_KEY: "bG9jYWwtZGV2ZWxvcG1lbnQtdGlja2V0LWtleS0zMmI"
     depends_on:
       db:
         condition: service_healthy

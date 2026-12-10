@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     auth_attempt_window_seconds: int = 300
     # Off by default: the assessed booking behaviour is unaffected unless this is on.
     hold_enabled: bool = False
+    # 32 bytes, base64url. Empty in development so a fresh clone starts; the
+    # production guard refuses to boot without it.
+    ticket_link_key: str = ""
+    ticket_link_key_previous: str = ""
+    ticket_link_minutes: int = 60 * 24 * 7
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -50,6 +55,8 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be a random string of at least "
                 f"{MINIMUM_JWT_SECRET_LENGTH} characters when ENVIRONMENT=production."
             )
+        if not self.ticket_link_key:
+            raise RuntimeError("TICKET_LINK_KEY must be set when ENVIRONMENT=production.")
 
 
 @lru_cache
