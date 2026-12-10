@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # How long a checkout hold lives. Ten minutes is long enough to type card
     # details and short enough that an abandoned cart returns the seats.
     hold_ttl_minutes: float = 10.0
+    # The in-process backstop that returns seats from holds nobody comes back to.
+    # Reads reap too; this covers a store nobody is looking at. Off in tests.
+    reaper_enabled: bool = True
+    reaper_interval_seconds: float = 60.0
     # 32 bytes, base64url. Empty in development so a fresh clone starts; the
     # production guard refuses to boot without it.
     ticket_link_key: str = ""

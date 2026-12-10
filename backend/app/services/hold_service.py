@@ -187,9 +187,6 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
         session.rollback()
         raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409) from None
 
-    session.execute(
-        Hold.__table__.update().where(Hold.__table__.c.id == hold.id).values(booking_id=booking.id)
-    )
     session.commit()
     session.refresh(booking)
     session.refresh(hold)

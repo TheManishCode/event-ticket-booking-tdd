@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-142 passed
+145 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-142 tests. What they cover, by file:
+145 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -24,6 +24,7 @@ All checks passed!
 | `test_bookings.py` | 20 | ticket bounds, price recorded at booking time, owner-only cancellation, cancel twice refused |
 | `test_concurrency.py` | 3 | two sessions racing for the last seats: exactly one wins, no oversell |
 | `test_hold_races.py` | 3 | twenty simultaneous confirms of one hold yield exactly one booking over five rounds, a confirm and a release racing each other produce exactly one winner over six rounds, and an expired hold returns its seats on a plain read |
+| `test_reaper.py` | 3 | the scheduler returns the seat of an expired hold nobody read about, its background thread ticks on its own, and two reapers overlapping return the seat once |
 | `test_holds.py` | 9 | a hold reserves seats without selling them, expires, is released by the next booking, and keeps the last seat from a second buyer until it does |
 | `test_ticket_links.py` | 14 | a link is single-use, tamper-evident and expiring, and reading it never spends it |
 | `test_public_rate_limit.py` | 10 | each public endpoint has its own per-address budget and answers 429 with `Retry-After` |

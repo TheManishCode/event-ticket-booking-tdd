@@ -3,6 +3,10 @@
 import os
 from collections.abc import Iterator
 
+# The in-process hold reaper is a background thread; tests drive it explicitly
+# instead, so nothing reaps behind a test's back.
+os.environ.setdefault("REAPER_ENABLED", "false")
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text

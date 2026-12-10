@@ -1,5 +1,7 @@
 """Application factory and the routes that do not belong to a domain router."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,6 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import install_log_redaction
+from app.core.reaper import HoldReaper
 from app.routers import ask, auth, bookings, events, holds, ticket_links
 
 
@@ -18,7 +21,21 @@ def create_app() -> FastAPI:
     # The schema is a map of every route and payload, so it is served only in
     # development: outside it /docs, /redoc and /openapi.json do not exist.
     docs = settings.docs_enabled
+    reaper = HoldReaper(interval_seconds=settings.reaper_interval_seconds)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # A backstop, not the mechanism: every read reaps as well, so a missed
+        # tick costs nothing but a delay.
+        if settings.reaper_enabled:
+            reaper.start()
+        try:
+            yield
+        finally:
+            reaper.stop()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Event Ticket Booking System",
         version="0.1.0",
         description="TDD kata submission for the Incubyte Software Craftsperson Apprenticeship.",

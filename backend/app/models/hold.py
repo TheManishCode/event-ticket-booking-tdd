@@ -15,7 +15,12 @@ STATUS_EXPIRED = "expired"
 
 
 class Hold(Base):
-    """Seats taken out of inventory until the holder confirms or time runs out."""
+    """Seats taken out of inventory until the holder confirms or time runs out.
+
+    The link to the booking lives on `bookings.hold_id`, which is unique, so the
+    two tables do not point at each other: a circular foreign key cannot be
+    ordered for a restore or a truncate, and one direction is enough.
+    """
 
     __tablename__ = "holds"
 
@@ -25,8 +30,5 @@ class Hold(Base):
     tickets: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[float] = mapped_column(Numeric(10, 2))
     status: Mapped[str] = mapped_column(String(16), default=STATUS_HELD, index=True)
-    booking_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("bookings.id", ondelete="SET NULL"), nullable=True
-    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
