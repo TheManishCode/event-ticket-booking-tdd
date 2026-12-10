@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import type { Booking, Event } from '../api/types'
+import { canBook, canCancel, clampTickets } from './rules'
+
+const event = (overrides: Partial<Event> = {}): Event => ({
+  id: 'e1',
+  event_code: 'KATA-1',
+  name: 'Kata Live',
+  venue: 'Bengaluru',
+  category: 'concert',
+  starts_at: '2030-01-01T18:30:00+00:00',
+  ticket_price: '499.00',
+  seats_total: 10,
+  seats_available: 10,
+  ...overrides,
+})
+
+const booking = (overrides: Partial<Booking> = {}): Booking => ({
+  id: 'b1',
+  event_id: 'e1',
+  tickets: 2,
+  unit_price: '499.00',
+  total_price: '998.00',
+  status: 'confirmed',
+  booked_at: '2026-12-10T10:00:00+00:00',
+  cancelled_at: null,
+  ...overrides,
+})
+
+const now = new Date('2026-12-10T12:00:00+00:00')
+
+describe('canBook', () => {
+  it('allows booking when seats remain and the event is in the future', () => {
+    expect(canBook(event(), now)).toEqual({ allowed: true, reason: '10 seat(s) available.' })
+  })
+
+  it('refuses a sold out event and says why', () => {
+    expect(canBook(event({ seats_available: 0 }), now)).toEqual({ allowed: false, reason: 'Sold out.' })
+  })
+
+  it('refuses an event that already started', () => {
+    expect(canBook(event({ starts_at: '2026-12-09T18:30:00+00:00' }), now).reason).toBe(
+      'This event has already started.',
+    )
+  })
+})
+
+describe('canCancel', () => {
+  it('allows cancelling a confirmed booking before the event', () => {
+    expect(canCancel(booking(), event(), now).allowed).toBe(true)
+  })
+
+  it('refuses a booking that is already cancelled', () => {
+    expect(canCancel(booking({ status: 'cancelled' }), event(), now).reason).toBe('Already cancelled.')
+  })
+
+  it('refuses cancellation once the event has started', () => {
+    expect(canCancel(booking(), event({ starts_at: '2026-12-01T10:00:00+00:00' }), now).reason).toBe(
+      'This event has already started.',
+    )
+  })
+})
+
+describe('clampTickets', () => {
+  it('keeps the request between one and the seats available', () => {
+    expect(clampTickets(0, 5)).toBe(1)
+    expect(clampTickets(9, 5)).toBe(5)
+    expect(clampTickets(3, 5)).toBe(3)
+    expect(clampTickets(50, 100)).toBe(20)
+  })
+})
