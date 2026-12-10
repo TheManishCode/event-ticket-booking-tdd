@@ -85,7 +85,6 @@ describe('accessibility', () => {
 
     expect(await axe(container)).toHaveNoViolations()
   })
-}
 
   it('the confirm dialog has no violations', async () => {
     const { container } = render(
