@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { QrCode } from '../components/QrCode'
 
 /** What the page is showing: the state, or one of the things that changes it. */
 type Step = 'idle' | 'setup' | 'codes' | 'rotate' | 'disable'
@@ -240,15 +241,16 @@ export function Security() {
           <p className="text-sm text-ink-soft">
             Add this account to your authenticator app, then type the six-digit code it shows.
           </p>
+          <QrCode value={otpauth} />
           <p className="mt-3 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-sm break-all">
             {secret}
           </p>
           <p className="mt-2 text-xs text-muted">
-            If your app wants a link instead of a code, use{' '}
+            Scan the code above, or type the secret into your app, or open{' '}
             <a className="underline" href={otpauth}>
               this address
-            </a>
-            .
+            </a>{' '}
+            on the phone the app is installed on.
           </p>
           <label className="mt-4 block text-sm font-medium" htmlFor="enable-code">
             Code from the app
