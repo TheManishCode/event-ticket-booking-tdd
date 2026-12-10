@@ -21,13 +21,25 @@ describe('EventCard', () => {
   it('enables the Book button when seats are available', () => {
     render(<EventCard event={baseEvent} now={now} />)
 
-    expect(screen.getByRole('button', { name: 'Book' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /book tickets for kata live/i })).toBeEnabled()
+  })
+
+  it('shows how few seats are left only when it is nearly gone', () => {
+    render(<EventCard event={{ ...baseEvent, seats_available: 1 }} now={now} />)
+
+    expect(screen.getByText('1 seats left')).toBeInTheDocument()
+  })
+
+  it('stays quiet about the seat count when the event is comfortable', () => {
+    render(<EventCard event={baseEvent} now={now} />)
+
+    expect(screen.queryByText(/seats left/)).not.toBeInTheDocument()
   })
 
   it('disables the Book button and explains a sold out event', () => {
     render(<EventCard event={{ ...baseEvent, seats_available: 0 }} now={now} />)
 
-    expect(screen.getByRole('button', { name: 'Book' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /sold out/i })).toBeDisabled()
     expect(screen.getByTestId('seat-note')).toHaveTextContent('Sold out.')
   })
 })

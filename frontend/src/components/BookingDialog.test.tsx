@@ -37,11 +37,38 @@ describe('BookingDialog', () => {
     const onConfirm = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
     render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={onConfirm} />)
 
+    await userEvent.click(screen.getByRole('button', { name: /continue/i }))
     const confirm = screen.getByRole('button', { name: /confirm booking/i })
     await userEvent.click(confirm)
     await userEvent.click(confirm)
 
     expect(onConfirm).toHaveBeenCalledTimes(1)
     release()
+  })
+})
+
+describe('BookingDialog steps', () => {
+  it('shows the running total before asking for confirmation', async () => {
+    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'One more ticket' }))
+
+    expect(screen.getByTestId('running-total')).toHaveTextContent('2 seats')
+    expect(screen.getByTestId('running-total')).toHaveTextContent('₹998.00')
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument()
+  })
+
+  it('moves to a review step and back without losing the seat count', async () => {
+    render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'One more ticket' }))
+    await userEvent.click(screen.getByRole('button', { name: /continue/i }))
+
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /confirm booking/i })).toHaveFocus()
+
+    await userEvent.click(screen.getByRole('button', { name: /back/i }))
+
+    expect(screen.getByRole('spinbutton', { name: /tickets/i })).toHaveValue(2)
   })
 })

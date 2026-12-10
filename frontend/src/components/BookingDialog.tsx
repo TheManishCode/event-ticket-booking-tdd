@@ -8,15 +8,25 @@ interface Props {
   onConfirm: (tickets: number) => Promise<void>
 }
 
+/**
+ * Two steps, because there are exactly two decisions: how many seats, and
+ * whether to pay for them. The running total and the seat count stay in the
+ * footer of both steps so nobody has to remember what they chose.
+ */
 export function BookingDialog({ event, onClose, onConfirm }: Props) {
+  const [step, setStep] = useState<1 | 2>(1)
   const [tickets, setTickets] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ticketsInput = useRef<HTMLInputElement>(null)
+  const confirmButton = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   const maxTickets = Math.min(event.seats_available, 20)
+  const seats = clampTickets(tickets, event.seats_available)
+  const total = formatMoney(Number(event.ticket_price) * seats)
 
-  // A dialog opened from the keyboard should receive the keyboard, and Escape is
-  // the expected way out without hunting for the Cancel button.
+  // A dialog opened from the keyboard should receive the keyboard, Escape is the
+  // expected way out, and focus goes back where it came from on close.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null
     ticketsInput.current?.focus()
@@ -24,6 +34,23 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
       if (keyEvent.key === 'Escape') {
         keyEvent.stopPropagation()
         onClose()
+        return
+      }
+      if (keyEvent.key !== 'Tab' || !dialog.current) return
+      // Keep Tab inside the dialog: a modal that lets focus escape behind the
+      // overlay is a modal only visually.
+      const focusable = dialog.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), a[href]',
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (!keyEvent.shiftKey && document.activeElement === last) {
+        keyEvent.preventDefault()
+        first.focus()
+      } else if (keyEvent.shiftKey && document.activeElement === first) {
+        keyEvent.preventDefault()
+        last.focus()
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -33,11 +60,15 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
     }
   }, [onClose])
 
+  useEffect(() => {
+    if (step === 2) confirmButton.current?.focus()
+  }, [step])
+
   async function confirm() {
     setBusy(true)
     setError(null)
     try {
-      await onConfirm(clampTickets(tickets, event.seats_available))
+      await onConfirm(seats)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not book those seats.')
@@ -47,52 +78,141 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-10 flex items-center justify-center bg-slate-900/40 p-4">
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-ink/50 p-0 sm:items-center sm:p-4">
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
-        aria-label={`Book tickets for ${event.name}`}
-        className="w-full max-w-sm rounded-card bg-white p-6 shadow-xl"
+        aria-labelledby="booking-title"
+        className="w-full max-w-md rounded-t-card bg-surface sm:rounded-card"
       >
-        <h2 className="text-lg font-semibold">Book tickets</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          {event.name} · {formatMoney(event.ticket_price)} per ticket
-        </p>
-        <label className="mt-4 block text-sm font-medium" htmlFor="tickets">
-          Tickets (max {maxTickets})
-        </label>
-        <input
-          id="tickets"
-          ref={ticketsInput}
-          type="number"
-          min={1}
-          max={maxTickets}
-          value={tickets}
-          onChange={(changeEvent) =>
-            setTickets(clampTickets(Number(changeEvent.target.value), event.seats_available))
-          }
-          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
-        />
-        <p className="mt-2 text-sm text-slate-700">
-          Total {formatMoney(Number(event.ticket_price) * clampTickets(tickets, event.seats_available))}
-        </p>
-        {error && (
-          <p className="mt-2 text-sm text-red-600" role="alert">
-            {error}
+        <div className="border-b border-line px-5 pb-4 pt-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+                Step {step} of 2
+              </p>
+              <h2 id="booking-title" className="mt-1 text-lg font-semibold">
+                {step === 1 ? 'Choose seats' : 'Review booking'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-2 py-1 text-sm text-muted hover:text-ink"
+              aria-label="Close booking dialog"
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-3 flex gap-1.5" aria-hidden="true">
+            <span className="h-1 flex-1 rounded-full bg-accent" />
+            <span className={`h-1 flex-1 rounded-full ${step === 2 ? 'bg-accent' : 'bg-line'}`} />
+          </div>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-sm font-medium text-ink">{event.name}</p>
+          <p className="mt-0.5 text-sm text-muted">
+            {event.venue} · {formatMoney(event.ticket_price)} per ticket
           </p>
-        )}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={confirm}
-            disabled={busy}
-            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:bg-slate-300"
-          >
-            {busy ? 'Booking…' : 'Confirm booking'}
-          </button>
+
+          {step === 1 ? (
+            <div className="mt-4">
+              <label className="block text-sm font-medium" htmlFor="tickets">
+                Tickets (max {maxTickets})
+              </label>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTickets((current) => clampTickets(current - 1, event.seats_available))}
+                  className="h-10 w-10 rounded-lg border border-line text-lg leading-none"
+                  aria-label="One fewer ticket"
+                >
+                  −
+                </button>
+                <input
+                  id="tickets"
+                  ref={ticketsInput}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={maxTickets}
+                  value={tickets}
+                  onChange={(changeEvent) =>
+                    setTickets(clampTickets(Number(changeEvent.target.value), event.seats_available))
+                  }
+                  className="h-10 w-16 rounded-lg border border-line px-3 text-center"
+                />
+                <button
+                  type="button"
+                  onClick={() => setTickets((current) => clampTickets(current + 1, event.seats_available))}
+                  className="h-10 w-10 rounded-lg border border-line text-lg leading-none"
+                  aria-label="One more ticket"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          ) : (
+            <dl className="mt-4 divide-y divide-line rounded-lg border border-line">
+              <div className="flex justify-between px-3 py-2 text-sm">
+                <dt className="text-muted">Seats</dt>
+                <dd className="font-medium">{seats}</dd>
+              </div>
+              <div className="flex justify-between px-3 py-2 text-sm">
+                <dt className="text-muted">Price each</dt>
+                <dd className="font-medium">{formatMoney(event.ticket_price)}</dd>
+              </div>
+              <div className="flex justify-between px-3 py-2 text-sm">
+                <dt className="text-muted">Total</dt>
+                <dd className="font-semibold">{total}</dd>
+              </div>
+            </dl>
+          )}
+
+          {error && (
+            <p className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-4">
+          <p className="text-sm text-muted" aria-live="polite" data-testid="running-total">
+            <span className="font-semibold text-ink">{seats}</span> seat{seats === 1 ? '' : 's'} ·{' '}
+            <span className="font-semibold text-ink">{total}</span>
+          </p>
+          <div className="flex gap-2">
+            {step === 2 && (
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="rounded-lg border border-line px-4 py-2 text-sm"
+              >
+                Back
+              </button>
+            )}
+            {step === 1 ? (
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong"
+              >
+                Continue
+              </button>
+            ) : (
+              <button
+                ref={confirmButton}
+                type="button"
+                onClick={confirm}
+                disabled={busy}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:bg-line-strong disabled:text-ink-soft"
+              >
+                {busy ? 'Booking…' : 'Confirm booking'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

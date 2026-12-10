@@ -1,31 +1,109 @@
-import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { Admin } from './pages/Admin'
 import { Events } from './pages/Events'
 import { Login } from './pages/Login'
 import { MyBookings } from './pages/MyBookings'
 import { Register } from './pages/Register'
+import { Ticket } from './pages/Ticket'
+
+function navClass({ isActive }: { isActive: boolean }) {
+  return `rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-accent-soft text-accent-strong' : 'text-ink-soft hover:text-ink'}`
+}
 
 function Navigation() {
   const { user, signOut } = useAuth()
   return (
-    <header className="border-b border-slate-200 bg-white">
-      <nav className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <Link to="/" className="text-lg font-semibold text-brand-900">Kata Tickets</Link>
-        <div className="flex items-center gap-4 text-sm">
-          <Link to="/" className="hover:text-brand-600">Events</Link>
-          {user && <Link to="/bookings" className="hover:text-brand-600">My bookings</Link>}
-          {user?.role === 'admin' && <Link to="/admin" className="hover:text-brand-600">Admin</Link>}
-          {user ? (
-            <button type="button" onClick={signOut} className="rounded-lg border border-slate-300 px-3 py-1.5">
-              Sign out ({user.email})
-            </button>
-          ) : (
-            <Link to="/login" className="rounded-lg bg-brand-500 px-3 py-1.5 text-white">Sign in</Link>
+    <>
+      <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
+        <nav className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
+          <Link to="/" className="text-base font-semibold tracking-tight text-ink">
+            Kata Tickets
+          </Link>
+          <div className="hidden items-center gap-1 sm:flex">
+            <NavLink to="/" end className={navClass}>
+              Events
+            </NavLink>
+            {user && (
+              <NavLink to="/bookings" className={navClass}>
+                My bookings
+              </NavLink>
+            )}
+            {user?.role === 'admin' && (
+              <NavLink to="/admin" className={navClass}>
+                Admin
+              </NavLink>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <>
+                <span className="hidden text-xs text-muted sm:inline">{user.email}</span>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="rounded-lg border border-line px-3 py-1.5 text-sm"
+                >
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <Link to="/login" className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white hover:bg-accent-strong">
+                Sign in
+              </Link>
+            )}
+          </div>
+        </nav>
+      </header>
+
+      {/* On a phone the navigation moves to where a thumb is, and the header keeps
+          only the wordmark and the one action that matters. */}
+      <nav
+        aria-label="Primary"
+        className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper sm:hidden"
+      >
+        <ul className="mx-auto flex max-w-md items-stretch justify-around px-2 py-1 text-xs">
+          <li className="flex-1">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-0.5 rounded-lg py-2 ${isActive ? 'text-accent' : 'text-muted'}`
+              }
+            >
+              <span aria-hidden="true">◆</span>
+              Events
+            </NavLink>
+          </li>
+          {user && (
+            <li className="flex-1">
+              <NavLink
+                to="/bookings"
+                className={({ isActive }) =>
+                  `flex flex-col items-center gap-0.5 rounded-lg py-2 ${isActive ? 'text-accent' : 'text-muted'}`
+                }
+              >
+                <span aria-hidden="true">▤</span>
+                Bookings
+              </NavLink>
+            </li>
           )}
-        </div>
+          {user?.role === 'admin' && (
+            <li className="flex-1">
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  `flex flex-col items-center gap-0.5 rounded-lg py-2 ${isActive ? 'text-accent' : 'text-muted'}`
+                }
+              >
+                <span aria-hidden="true">⚙</span>
+                Admin
+              </NavLink>
+            </li>
+          )}
+        </ul>
       </nav>
-    </header>
+    </>
   )
 }
 
@@ -34,11 +112,12 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <Navigation />
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 py-6 pb-24 sm:py-8 sm:pb-10">
         <Routes>
           <Route path="/" element={<Events />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/tickets/:token" element={<Ticket />} />
           <Route path="/bookings" element={user ? <MyBookings /> : <Navigate to="/login" />} />
           <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/" />} />
         </Routes>

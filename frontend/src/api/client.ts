@@ -108,4 +108,15 @@ export const api = {
     }),
   deleteEvent: (eventId: string) =>
     request<void>(`/api/events/${eventId}`, { method: 'DELETE' }),
+  ask: (question: string) =>
+    request<import('./types').AskAnswer>('/api/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+  issueTicketLink: (bookingId: string) =>
+    request<import('./types').TicketLink>(`/api/bookings/${bookingId}/ticket-link`, {
+      method: 'POST',
+    }),
+  redeemTicket: (token: string) =>
+    request<import('./types').TicketView>(`/api/tickets/${encodeURIComponent(token)}`),
 }

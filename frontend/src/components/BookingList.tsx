@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { api } from '../api/client'
 import type { Booking, Event } from '../api/types'
 import { canCancel, formatDateTime, formatMoney } from '../lib/rules'
 
@@ -6,50 +8,122 @@ interface Props {
   eventsById: Map<string, Event>
   onCancel: (booking: Booking) => Promise<void>
   now?: Date
+  emptyMessage?: string
 }
 
-export function BookingList({ bookings, eventsById, onCancel, now }: Props) {
+/**
+ * One booking reads like a ticket: the facts in a label/value grid, then the two
+ * things you can do with it. The admission link is minted on demand, because a
+ * link that exists is a link that can be forwarded.
+ */
+export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage }: Props) {
+  const [linkFor, setLinkFor] = useState<string | null>(null)
+  const [linkError, setLinkError] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+
   if (bookings.length === 0) {
     return (
-      <p className="rounded-card border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">
-        No bookings yet. Pick an event and book a seat.
+      <p className="rounded-card border border-dashed border-line-strong bg-surface p-6 text-sm text-muted">
+        {emptyMessage ?? 'No bookings yet. Pick an event and book a seat.'}
       </p>
     )
   }
+
+  async function copyLink(booking: Booking) {
+    setLinkError(null)
+    try {
+      const link = await api.issueTicketLink(booking.id)
+      const url = `${window.location.origin}/tickets/${link.token}`
+      await navigator.clipboard.writeText(url)
+      setLinkFor(booking.id)
+      setCopied(booking.id)
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : 'Could not create an admission link.')
+    }
+  }
+
   return (
-    <ul className="space-y-3">
-      {bookings.map((booking) => {
-        const event = eventsById.get(booking.event_id)
-        const verdict = canCancel(booking, event, now)
-        return (
-          <li
-            key={booking.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-slate-200 bg-white p-4"
-          >
-            <div>
-              <p className="font-medium">{event?.name ?? 'Event removed'}</p>
-              <p className="text-sm text-slate-600">
-                {booking.tickets} ticket(s) · {formatMoney(booking.total_price)} · booked{' '}
-                {formatDateTime(booking.booked_at)}
-              </p>
-              <p className="text-xs uppercase tracking-wide text-slate-500">{booking.status}</p>
-            </div>
-            {verdict.allowed ? (
-              <button
-                type="button"
-                onClick={() => onCancel(booking)}
-                className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700"
-              >
-                Cancel booking
-              </button>
-            ) : (
-              <span className="text-xs text-slate-500" data-testid="cancel-reason">
-                {verdict.reason}
-              </span>
-            )}
-          </li>
-        )
-      })}
-    </ul>
+    <div className="space-y-3">
+      {linkError && (
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
+          {linkError}
+        </p>
+      )}
+      <ul className="space-y-3">
+        {bookings.map((booking) => {
+          const event = eventsById.get(booking.event_id)
+          const verdict = canCancel(booking, event, now)
+          return (
+            <li key={booking.id} className="rounded-card border border-line bg-surface">
+              <div className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <h3 className="text-base font-semibold">{event?.name ?? 'Event removed'}</h3>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                      booking.status === 'confirmed'
+                        ? 'bg-accent-soft text-accent-strong'
+                        : 'bg-line text-ink-soft'
+                    }`}
+                  >
+                    {booking.status}
+                  </span>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <div>
+                    <dt className="text-xs uppercase tracking-[0.08em] text-muted">Seats</dt>
+                    <dd className="font-medium">{booking.tickets}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-[0.08em] text-muted">Total</dt>
+                    <dd className="font-medium">{formatMoney(booking.total_price)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-[0.08em] text-muted">Booked</dt>
+                    <dd className="font-medium">{formatDateTime(booking.booked_at)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs uppercase tracking-[0.08em] text-muted">Venue</dt>
+                    <dd className="font-medium">{event?.venue ?? '—'}</dd>
+                  </div>
+                </dl>
+              </div>
+              <div className="stub-edge flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <p className="text-xs text-muted" aria-live="polite">
+                  {copied === booking.id
+                    ? 'Admission link copied. It works once.'
+                    : linkFor === booking.id
+                      ? 'Admission link created.'
+                      : 'Admission links work once and expire.'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {booking.status === 'confirmed' && (
+                    <button
+                      type="button"
+                      onClick={() => copyLink(booking)}
+                      className="rounded-lg border border-line px-3 py-2 text-sm"
+                    >
+                      Copy admission link
+                    </button>
+                  )}
+                  {verdict.allowed ? (
+                    <button
+                      type="button"
+                      onClick={() => onCancel(booking)}
+                      className="rounded-lg border border-danger px-3 py-2 text-sm text-danger"
+                    >
+                      Cancel booking
+                    </button>
+                  ) : (
+                    <span className="self-center text-xs text-muted" data-testid="cancel-reason">
+                      {verdict.reason}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

@@ -40,3 +40,30 @@ export interface Booking {
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> }
 }
+
+export interface Citation {
+  source: string
+  title: string
+  snippet: string
+  score: number
+}
+
+export interface AskAnswer {
+  answer: string
+  refused: boolean
+  citations: Citation[]
+}
+
+export interface TicketLink {
+  token: string
+  expires_at: string
+}
+
+export interface TicketView {
+  booking_id: string
+  event_name: string
+  venue: string
+  starts_at: string
+  tickets: number
+  status: string
+}

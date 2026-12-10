@@ -7,38 +7,50 @@ interface Props {
   now?: Date
 }
 
+/**
+ * A card answers four questions and no more: what is it, where, when, and what
+ * does it cost. Everything else (seat counts, the event code, the long
+ * description) is either secondary text or lives behind the booking dialog.
+ */
 export function EventCard({ event, onBook, now }: Props) {
   const verdict = canBook(event, now)
+  const scarce = verdict.allowed && event.seats_available <= Math.max(2, event.seats_total * 0.2)
+
   return (
-    <article className="flex flex-col justify-between rounded-card border border-slate-200 bg-white p-5 shadow-sm">
-      <header>
-        <div className="flex items-center justify-between gap-2">
-          <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium uppercase tracking-wide text-brand-600">
+    <article className="flex flex-col rounded-card border border-line bg-surface">
+      <div className="flex flex-1 flex-col p-5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium uppercase tracking-[0.08em] text-accent">
             {event.category}
           </span>
-          <span className="text-xs text-slate-500">{event.event_code}</span>
+          <span className="font-mono text-xs text-muted">{event.event_code}</span>
         </div>
-        <h3 className="mt-3 text-lg font-semibold text-slate-900">{event.name}</h3>
-        <p className="mt-1 text-sm text-slate-600">
-          {event.venue} · {formatDateTime(event.starts_at)}
+        <h3 className="mt-2 text-lg font-semibold leading-snug text-ink">{event.name}</h3>
+        <p className="mt-1 text-sm text-ink-soft">{event.venue}</p>
+        <p className="mt-3 text-sm text-muted">
+          <time dateTime={event.starts_at}>{formatDateTime(event.starts_at)}</time>
         </p>
-      </header>
-      <div className="mt-4 flex items-end justify-between">
-        <div>
-          <p className="text-base font-semibold text-slate-900">{formatMoney(event.ticket_price)}</p>
-          <p className="text-xs text-slate-500" data-testid="seat-note">
-            {verdict.reason}
+        {scarce && (
+          <p className="mt-2 inline-flex w-fit rounded-full bg-warn-soft px-2.5 py-1 text-xs font-medium text-warn">
+            {event.seats_available} seats left
           </p>
-        </div>
+        )}
+      </div>
+      <div className="stub-edge flex items-center justify-between gap-3 px-5 py-4" aria-hidden={false}>
+        <p className="text-base font-semibold text-ink">{formatMoney(event.ticket_price)}</p>
         <button
           type="button"
           disabled={!verdict.allowed}
           onClick={() => onBook?.(event)}
-          className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+          aria-label={verdict.allowed ? `Book tickets for ${event.name}` : `${event.name}: ${verdict.reason}`}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-ink-soft"
         >
           Book
         </button>
       </div>
+      <p className="sr-only" data-testid="seat-note">
+        {verdict.reason}
+      </p>
     </article>
   )
 }

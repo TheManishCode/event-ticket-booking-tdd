@@ -1,14 +1,64 @@
 @import "tailwindcss";
 
+/* One accent, one neutral ramp, no gradients and no glow: every screen gets a
+   single focal point and the contrast ratios are the ones the text needs. */
 @theme {
-  --color-brand-50: #eef4ff;
-  --color-brand-100: #d9e5ff;
-  --color-brand-500: #3b6ef6;
-  --color-brand-600: #2f58c9;
-  --color-brand-900: #14264f;
-  --radius-card: 0.9rem;
+  --color-ink: #14161a;
+  --color-ink-soft: #3d424a;
+  --color-muted: #5f656e;
+  --color-paper: #faf9f6;
+  --color-surface: #ffffff;
+  --color-line: #e2ded5;
+  --color-line-strong: #c9c4b8;
+  --color-accent: #0f5f5c;
+  --color-accent-strong: #0b4745;
+  --color-accent-soft: #eaf2f1;
+  --color-warn: #7d4400;
+  --color-warn-soft: #fbf1e0;
+  --color-danger: #9c2429;
+  --color-danger-soft: #fbeeed;
+  --radius-card: 14px;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-paper text-ink antialiased;
+}
+
+/* Keyboard users get the ring; mouse users do not see it on every click. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* The ticket-stub edge: two notches cut out of a dashed rule. Purely decorative,
+   so it is aria-hidden wherever it is used. */
+.stub-edge {
+  position: relative;
+  border-top: 1px dashed var(--color-line-strong);
+}
+.stub-edge::before,
+.stub-edge::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+}
+.stub-edge::before {
+  left: -9px;
+}
+.stub-edge::after {
+  right: -9px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
 }

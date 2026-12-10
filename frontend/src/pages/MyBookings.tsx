@@ -3,18 +3,26 @@ import { api } from '../api/client'
 import type { Booking, Event } from '../api/types'
 import { BookingList } from '../components/BookingList'
 
+type Tab = 'upcoming' | 'cancelled'
+
 export function MyBookings() {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [events, setEvents] = useState<Event[]>([])
+  const [tab, setTab] = useState<Tab>('upcoming')
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   async function load() {
+    setLoading(true)
     try {
       const [mine, all] = await Promise.all([api.myBookings(), api.searchEvents({ only_upcoming: 'false' })])
       setBookings(mine)
       setEvents(all)
+      setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load your bookings.')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -23,6 +31,9 @@ export function MyBookings() {
   }, [])
 
   const eventsById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events])
+  const shown = bookings.filter((booking) =>
+    tab === 'upcoming' ? booking.status === 'confirmed' : booking.status === 'cancelled',
+  )
 
   async function cancel(booking: Booking) {
     try {
@@ -34,13 +45,56 @@ export function MyBookings() {
   }
 
   return (
-    <section>
-      <h1 className="text-2xl font-semibold">My bookings</h1>
-      <p className="text-sm text-slate-600">Cancel a booking to return its seats to the event.</p>
-      {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      <div className="mt-6">
-        <BookingList bookings={bookings} eventsById={eventsById} onCancel={cancel} />
+    <section className="space-y-5">
+      <div>
+        <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">Your tickets</p>
+        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">My bookings</h1>
       </div>
+
+      <div role="tablist" aria-label="Bookings" className="flex gap-1 rounded-card border border-line bg-surface p-1">
+        {(
+          [
+            ['upcoming', 'Upcoming'],
+            ['cancelled', 'Cancelled'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            role="tab"
+            aria-selected={tab === value}
+            type="button"
+            onClick={() => setTab(value)}
+            className={`flex-1 rounded-[10px] px-4 py-2 text-sm font-medium ${
+              tab === value ? 'bg-accent-soft text-accent-strong' : 'text-muted hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="text-sm text-muted" aria-busy="true">
+          Loading your bookings…
+        </p>
+      ) : (
+        <BookingList
+          bookings={shown}
+          eventsById={eventsById}
+          onCancel={cancel}
+          emptyMessage={
+            tab === 'upcoming'
+              ? 'No upcoming bookings. Pick an event and book a seat.'
+              : 'Nothing cancelled. Cancelled bookings keep their receipt here.'
+          }
+        />
+      )}
     </section>
   )
 }
