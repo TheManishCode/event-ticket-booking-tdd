@@ -318,3 +318,19 @@ def test_the_env_example_holds_no_real_secret() -> None:
 
     assert "JWT_SECRET=" in example
     assert "change" in example.lower() or "replace" in example.lower()
+
+
+def test_the_embedded_database_the_tests_fall_back_to_is_a_declared_dependency() -> None:
+    """A clean clone must be able to run `pytest` with no database URL set."""
+    conftest = _read("backend/tests/conftest.py")
+    dev_requirements = _read("backend/requirements-dev.txt")
+
+    if "import pgserver" in conftest:
+        assert "pgserver" in dev_requirements
+
+
+def test_the_container_seeds_the_demo_accounts_it_documents() -> None:
+    """`docker compose up` must leave the documented logins working."""
+    dockerfile = _read("backend/Dockerfile")
+
+    assert "scripts.seed" in dockerfile
