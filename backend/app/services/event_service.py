@@ -75,7 +75,7 @@ def delete(session: Session, event_id: uuid.UUID) -> None:
 
 def add_seats(session: Session, event_id: uuid.UUID, payload: AddSeatsRequest) -> Event:
     get_or_404(session, event_id)
-    event = event_repository.increase_seats(session, event_id, payload.seats)
+    event = event_repository.add_capacity(session, event_id, payload.seats)
     if event is None:
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
     session.commit()

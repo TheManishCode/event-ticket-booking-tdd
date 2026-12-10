@@ -57,7 +57,7 @@ def expire_due(session: Session, *, event_id: uuid.UUID | None = None, now: date
     expired = list(session.scalars(statement))
     for hold in expired:
         hold.status = STATUS_EXPIRED
-        event_repository.increase_seats(session, hold.event_id, hold.tickets)
+        event_repository.return_seats(session, hold.event_id, hold.tickets)
     if expired:
         session.flush()
     return len(expired)
@@ -153,7 +153,7 @@ def release(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> Hold
     hold = _owned_hold(session, user_id=user_id, hold_id=hold_id)
     if hold.status == STATUS_HELD:
         hold.status = STATUS_RELEASED
-        event_repository.increase_seats(session, hold.event_id, hold.tickets)
+        event_repository.return_seats(session, hold.event_id, hold.tickets)
         session.commit()
         session.refresh(hold)
     return hold

@@ -124,7 +124,7 @@ def cancel(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> Bo
 
     booking.status = STATUS_CANCELLED
     booking.cancelled_at = _now()
-    event_repository.increase_seats(session, event.id, booking.tickets)
+    event_repository.return_seats(session, event.id, booking.tickets)
     session.commit()
     session.refresh(booking)
     return booking

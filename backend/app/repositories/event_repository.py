@@ -105,7 +105,30 @@ def decrement_seats(session: Session, event_id: uuid.UUID, tickets: int) -> int 
     return result
 
 
-def increase_seats(session: Session, event_id: uuid.UUID, seats: int) -> Event | None:
+def return_seats(session: Session, event_id: uuid.UUID, seats: int) -> Event | None:
+    """Put seats back into availability without touching the event's capacity.
+
+    A cancellation or an abandoned hold releases seats that were always part of
+    the event, so the total must not move: growing it would quietly sell the same
+    event twice, and the mistake is invisible until the venue is over capacity.
+    """
+    statement = (
+        Event.__table__.update()
+        .where(Event.__table__.c.id == event_id)
+        .values(seats_available=Event.__table__.c.seats_available + seats)
+        .returning(Event.__table__.c.id)
+    )
+    updated = session.execute(statement).scalar_one_or_none()
+    if updated is None:
+        return None
+    return session.get(Event, event_id)
+
+
+def add_capacity(session: Session, event_id: uuid.UUID, seats: int) -> Event | None:
+    """The only operation that may raise a total: an administrator adding seats.
+
+    Both counters move together, because the seats are new inventory.
+    """
     statement = (
         Event.__table__.update()
         .where(Event.__table__.c.id == event_id)
