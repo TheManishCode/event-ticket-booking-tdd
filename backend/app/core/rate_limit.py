@@ -71,6 +71,73 @@ class SlidingWindowLimiter:
 
 login_limiter = SlidingWindowLimiter()
 
+
+class ProgressiveBackoff:
+    """Slow repeated failures down instead of locking anybody out.
+
+    The key is whatever was typed, never whether an account exists, so a wrong
+    password for a real account and a wrong password for an unknown one cost the
+    same and answer the same. Nothing here refuses a correct password: the delay
+    is a cost on guessing, not a lock on the owner.
+    """
+
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        after: Callable[[], int] | None = None,
+        step: Callable[[], float] | None = None,
+        cap: Callable[[], float] | None = None,
+        window: Callable[[], float] | None = None,
+    ) -> None:
+        self._clock = clock
+        self._after = after or (lambda: get_settings().login_backoff_after)
+        self._step = step or (lambda: get_settings().login_backoff_step_seconds)
+        self._cap = cap or (lambda: get_settings().login_backoff_max_seconds)
+        self._window = window or (lambda: float(get_settings().login_address_window_seconds))
+        self._failures: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str) -> deque[float]:
+        now = self._clock()
+        window = self._window()
+        attempts = self._failures[key]
+        while attempts and now - attempts[0] > window:
+            attempts.popleft()
+        return attempts
+
+    def record_failure(self, key: str) -> float:
+        """Count one failure and return how long this caller should be made to wait."""
+        with self._lock:
+            attempts = self._recent(key)
+            attempts.append(self._clock())
+            over = len(attempts) - self._after()
+            if over <= 0:
+                return 0.0
+            return min(self._step() * (2 ** (over - 1)), self._cap())
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+    def failures(self, key: str) -> int:
+        with self._lock:
+            return len(self._recent(key))
+
+    def reset(self) -> None:
+        with self._lock:
+            self._failures.clear()
+
+
+# Failures per address, so an address that is clearly guessing is answered 429
+# rather than being allowed to guess forever. Deliberately generous: a campus or
+# office NAT can hold dozens of people typing their own passwords.
+address_failures = SlidingWindowLimiter(
+    window=lambda: float(get_settings().login_address_window_seconds),
+    limit=lambda: get_settings().login_address_max_failures,
+)
+
+account_backoff = ProgressiveBackoff()
+
 # The public endpoints (/api/ask, /api/tickets/{token}) need no session, so the
 # window is per caller address and per path: spending the ask budget must not
 # spend the redeem budget.

@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-148 passed
+152 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-148 tests. What they cover, by file:
+152 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|

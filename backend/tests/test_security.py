@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
-from app.core.rate_limit import login_limiter
+from app.core.rate_limit import account_backoff, login_limiter
 from app.main import create_app
 
 PASSWORD = "correct horse battery"
@@ -32,8 +32,14 @@ def login(client: TestClient, email: str = "asha@example.com", password: str = P
 @pytest.fixture(autouse=True)
 def reset_limiter():
     login_limiter.reset()
+    account_backoff.reset()
+    from app.core.rate_limit import address_failures
+
+    address_failures.reset()
     yield
     login_limiter.reset()
+    account_backoff.reset()
+    address_failures.reset()
 
 
 # --- Token handling -------------------------------------------------------
@@ -152,9 +158,11 @@ def test_registration_ignores_a_role_chosen_by_the_caller(client: TestClient) ->
 # --- Throttling and lockout ----------------------------------------------
 
 
-def test_repeated_failed_logins_are_throttled_with_a_retry_after(client: TestClient) -> None:
+def test_repeated_failures_from_one_address_earn_a_retry_after(client: TestClient) -> None:
+    """An address that is clearly guessing is answered 429, with a wait it can act on."""
     register(client)
-    for _ in range(get_settings().auth_max_attempts):
+    budget = get_settings().login_address_max_failures
+    for _ in range(budget - 1):
         assert login(client, password="wrong password").status_code == 401
 
     blocked = login(client, password="wrong password")
@@ -164,21 +172,44 @@ def test_repeated_failed_logins_are_throttled_with_a_retry_after(client: TestCli
     assert blocked.json()["error"]["code"] == "TOO_MANY_ATTEMPTS"
 
 
-def test_throttling_also_covers_a_correct_password_while_the_window_is_open(client: TestClient) -> None:
+def test_a_wrong_password_never_locks_the_owner_out(client: TestClient) -> None:
+    """The bug the auditor found: a stranger's guessing took a real account away.
+
+    Ten wrong passwords used to answer 429 for the correct one. Now a correct
+    password always gets in, because the account budget costs time rather than
+    closing the door.
+    """
     register(client)
-    for _ in range(get_settings().auth_max_attempts):
+    for _ in range(get_settings().login_address_max_failures - 1):
         login(client, password="wrong password")
 
-    assert login(client).status_code == 429
+    assert login(client).status_code == 200
+
+
+def test_repeated_failures_against_one_account_add_a_delay(monkeypatch) -> None:
+    """Progressive, and it never refuses: the delay is a cost on guessing."""
+    from app.routers import auth as auth_router
+
+    pauses: list[float] = []
+    monkeypatch.setattr(auth_router, "_pause", pauses.append)
+    account_backoff.reset()
+    key = "login:email:someone@example.com"
+
+    delays = [account_backoff.record_failure(key) for _ in range(9)]
+
+    assert delays[:5] == [0.0] * 5
+    assert delays[5] > 0
+    assert delays == sorted(delays), delays
+    assert max(delays) <= get_settings().login_backoff_max_seconds
 
 
 def test_a_successful_login_clears_the_failure_count(client: TestClient) -> None:
     register(client)
-    for _ in range(get_settings().auth_max_attempts - 1):
+    for _ in range(get_settings().login_backoff_after):
         login(client, password="wrong password")
     assert login(client).status_code == 200
 
-    for _ in range(get_settings().auth_max_attempts - 1):
+    for _ in range(get_settings().login_backoff_after):
         assert login(client, password="wrong password").status_code == 401
 
 
@@ -349,3 +380,55 @@ def test_api_responses_tell_the_browser_not_to_cache_them(client: TestClient) ->
 
     assert listed.headers["Cache-Control"] == "no-store"
     assert detail.headers["Cache-Control"] == "no-store"
+
+
+# --- Guessing costs the guesser, not the owner ----------------------------
+
+
+def test_a_correct_password_still_works_from_an_address_over_its_budget(client: TestClient) -> None:
+    """The address is guessing; the person typing their own password is not."""
+    register(client)
+    budget = get_settings().login_address_max_failures
+    for _ in range(budget - 1):
+        login(client, password="wrong password")
+
+    assert login(client).status_code == 200
+
+
+def test_an_unknown_account_and_a_real_one_fail_identically(client: TestClient) -> None:
+    """Nothing in the answer says whether the address exists: same status, code and words."""
+    register(client)
+
+    real = login(client, password="wrong password")
+    unknown = login(client, email="nobody@example.com", password="wrong password")
+
+    assert real.status_code == unknown.status_code == 401
+    assert real.json() == unknown.json()
+    assert "Retry-After" not in real.headers
+    assert "Retry-After" not in unknown.headers
+
+
+def test_a_forwarded_header_from_a_public_peer_does_not_move_the_budget(client: TestClient) -> None:
+    """The auditor saw 401 then 429 for the same client depending on the header.
+
+    The header is only believed from a trusted proxy, so from a public peer it
+    cannot put a caller into a different budget, and the failures below all count
+    against the one address that is actually connected.
+    """
+    register(client)
+    budget = get_settings().login_address_max_failures
+    for index in range(budget - 1):
+        headers = {"X-Forwarded-For": f"198.51.100.{index}"} if index % 2 else {}
+        client.post(
+            "/api/auth/login",
+            json={"email": "asha@example.com", "password": "wrong password"},
+            headers=headers,
+        )
+
+    blocked = client.post(
+        "/api/auth/login",
+        json={"email": "asha@example.com", "password": "wrong password"},
+        headers={"X-Forwarded-For": "203.0.113.99"},
+    )
+
+    assert blocked.status_code == 429

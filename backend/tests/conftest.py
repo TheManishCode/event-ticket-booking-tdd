@@ -52,6 +52,18 @@ def engine(database_url: str):
 
 
 @pytest.fixture(autouse=True)
+def no_login_pause(monkeypatch):
+    """The progressive delay is a real sleep in production and a recorded value in tests.
+
+    A test that types fifty wrong passwords would otherwise spend minutes in
+    `time.sleep`; the delay's size is asserted directly instead.
+    """
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(auth_router, "_pause", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
 def clean_database(engine) -> Iterator[None]:
     """Start every test from empty tables, whatever the previous test left behind."""
     login_limiter.reset()

@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
+    # A wrong password never locks an account: guessing by a stranger must not
+    # cost the owner their sign-in. Repeated failures against one address slow
+    # that address down, and a generous failure budget answers 429 once an
+    # address is clearly guessing. A correct password always gets in.
+    login_backoff_after: int = 5
+    login_backoff_step_seconds: float = 0.25
+    login_backoff_max_seconds: float = 3.0
+    login_address_max_failures: int = 50
+    login_address_window_seconds: int = 600
     # On by default: seats are reserved while the customer checks out, so two
     # people cannot both reach a payment step for the same last seat.
     hold_enabled: bool = True
