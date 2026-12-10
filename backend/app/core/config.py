@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     ticket_link_key: str = ""
     ticket_link_key_previous: str = ""
     ticket_link_minutes: int = 60 * 24 * 7
+    # Public endpoints do work per call, so they are metered per caller address.
+    public_rate_limit_requests: int = 30
+    public_rate_limit_window_seconds: int = 60
 
     @property
     def cors_origin_list(self) -> list[str]:

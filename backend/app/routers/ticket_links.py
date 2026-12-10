@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.rate_limit import public_rate_limit
 from app.core.security import get_current_user
 from app.models.user import User
 from app.schemas.ticket_link import TicketLinkResponse, TicketViewResponse
@@ -30,7 +31,11 @@ def issue_link(
     return TicketLinkResponse(token=issued.token, expires_at=issued.expires_at)
 
 
-@router.get("/api/tickets/{token}", response_model=TicketViewResponse)
+@router.get(
+    "/api/tickets/{token}",
+    response_model=TicketViewResponse,
+    dependencies=[Depends(public_rate_limit)],
+)
 def redeem(token: str, session: Session = Depends(get_session)) -> TicketViewResponse:
     """No session required: the encrypted single-use token is the credential."""
     view = ticket_link_service.consume(session, token)

@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.rate_limit import public_rate_limit
 from app.retrieval import service as retrieval
 from app.schemas.ask import AskRequest, AskResponse, CitationResponse
 
 router = APIRouter(tags=["ask"])
 
 
-@router.post("/api/ask", response_model=AskResponse)
+@router.post("/api/ask", response_model=AskResponse, dependencies=[Depends(public_rate_limit)])
 def ask(payload: AskRequest, session: Session = Depends(get_session)) -> AskResponse:
     """Answer with citations, or say plainly that the corpus does not cover it.
 
