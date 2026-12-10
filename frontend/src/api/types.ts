@@ -18,6 +18,8 @@ export interface Event {
   event_code: string
   name: string
   venue: string
+  /** The zone every time for this event is shown in. */
+  timezone: string
   category: string
   starts_at: string
   ticket_price: string | number
@@ -71,6 +73,7 @@ export interface TicketView {
   booking_id: string
   event_name: string
   venue: string
+  timezone: string
   starts_at: string
   tickets: number
   status: string

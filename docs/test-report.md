@@ -8,13 +8,13 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-226 passed
+233 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-226 tests. What they cover, by file:
+233 tests. What they cover, by file:
 
 | File | Tests | What it proves |
 |---|---|---|
@@ -40,6 +40,8 @@ All checks passed!
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
 | `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
 | `test_login_throttle.py` | 5 | eleven wrong passwords do not lock the account, the correct password still signs in after forty failures from one address, a correct password is never reported as incorrect, a refusal names the wait and the header carries the same number, and the account itself is never the key a refusal is built from |
+| `test_validation_errors.py` | 3 | a rejected payload uses the same envelope as every other error, names each bad field in plain words, says when a field is required, and its message agrees with how many fields are wrong |
+| `test_event_timezone.py` | 4 | an event without a zone gets India's, an event keeps the zone it names, an unknown zone is refused by name, and the zone can be changed on an existing event |
 | `test_admin_actions.py` | 12 | a customer cannot cancel after the start, an administrator can and the seat returns, the action names the administrator and records whether the event had started, a customer calling the admin endpoint is refused, a second cancel returns the seats once, a broken count is repaired and logged, a consistent event needs no repair, a repair refuses when the rows contradict each other with a message that says which direction and by how much, the booking list answers what happened to each booking, a customer cancel is not attributed to an administrator, and the list is admin-only |
 | `test_seed.py` | 8 | every demo account in this README can register and sign in through the API, a fresh seed reports which accounts it created, a second run reports them kept, an existing account whose password differs from the documented one is reported with its email and left alone rather than silently reset, the same for the administrator, a matching password raises no warning, and every seeded event starts at 19:30 in the venues' timezone rather than at whatever hour the seed ran, and an existing demo event placed at the wrong hour is retimed without touching its seats |
 
@@ -48,7 +50,7 @@ All checks passed!
 ```
 $ cd frontend && npm test -- --run
  Test Files  14 passed (14)
-      Tests  73 passed (73)
+      Tests  76 passed (76)
 
 $ npm run build
 ✓ built in 261ms

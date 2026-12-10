@@ -31,26 +31,61 @@ export function formatMoney(value: string | number): string {
 }
 
 /**
- * A moment as the venue reads it, with the zone named.
+ * A moment as the event's own zone reads it, with the zone named.
  *
- * The API sends UTC, and the browser renders in whatever zone the viewer happens
- * to sit in, so the same event showed one time to a reviewer on a UTC machine and
- * another to a customer in India with nothing saying which was which. Every demo
- * venue is in India, so the time is shown in the venue's zone and the zone is
- * named: "13 Dec 2026, 7:30 pm IST". A per-venue zone is a data-model change, not
- * a formatting one, and is recorded as such in docs/improvements.md.
+ * The API sends UTC and the browser renders in whatever zone the viewer happens
+ * to sit in, so the same event read one time to a reviewer on a UTC machine and
+ * another to a customer in India with nothing saying which was which. The event
+ * carries its zone, and every displayed time names it: "13 Dec 2026, 7:30 pm IST".
  */
 export const VENUE_TIME_ZONE = 'Asia/Kolkata'
 
-export function formatDateTime(value: string): string {
+export function formatDateTime(value: string, timeZone: string = VENUE_TIME_ZONE): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  const shown = date.toLocaleString('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: VENUE_TIME_ZONE,
+  return date.toLocaleString('en-IN', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone,
   })
-  return `${shown} IST`
+}
+
+/** The wall clock of an instant in a zone, as a `datetime-local` value. */
+export function toZonedInput(value: string, timeZone: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date)
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '00'
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+/**
+ * A `datetime-local` value read as that zone's wall clock, back to an instant.
+ *
+ * Read as UTC first, then corrected by the zone's offset at that moment. A wall
+ * clock inside a spring-forward gap does not exist; it resolves to the instant
+ * the correction lands on, which is the closest honest answer.
+ */
+export function fromZonedInput(value: string, timeZone: string): string {
+  if (!value) return ''
+  const asUtc = new Date(`${value}:00Z`)
+  if (Number.isNaN(asUtc.getTime())) return ''
+  const wall = toZonedInput(asUtc.toISOString(), timeZone)
+  const wallAsUtc = new Date(`${wall}:00Z`)
+  const offset = wallAsUtc.getTime() - asUtc.getTime()
+  return new Date(asUtc.getTime() - offset).toISOString()
 }
 
 export function clampTickets(desired: number, available: number): number {

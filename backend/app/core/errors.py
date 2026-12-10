@@ -76,9 +76,11 @@ def _field_message(error: dict) -> str:
         limit = ctx.get("lt", ctx.get("le"))
         return f"That number must be at most {limit}." if limit is not None else _FIELD_MESSAGES[kind]
     if kind == "value_error":
-        # An email or another annotated type: its reason is the useful part, and
-        # the validator's preamble is not.
-        reason = str(ctx.get("reason", "")).strip()
+        # An annotated type or a field validator: its reason is the useful part,
+        # and the validator's preamble is not. Pydantic puts a raised exception
+        # under "error" and an annotated type's explanation under "reason".
+        reason = str(ctx.get("reason") or ctx.get("error") or "").strip()
+        reason = reason.removeprefix("Value error, ")
         return reason.rstrip(".") + "." if reason else _FIELD_MESSAGES[kind]
     return _FIELD_MESSAGES.get(kind, "That value is not valid.")
 

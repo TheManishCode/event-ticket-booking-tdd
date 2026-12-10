@@ -9,6 +9,7 @@ const shown = {
   booking_id: 'b1c2d3e4-0000-0000-0000-000000000000',
   event_name: 'Kata Live',
   venue: 'Bengaluru',
+  timezone: 'Asia/Kolkata',
   starts_at: '2030-01-01T18:30:00+00:00',
   tickets: 2,
   status: 'confirmed',

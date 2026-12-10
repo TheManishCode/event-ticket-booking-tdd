@@ -198,6 +198,7 @@ def main() -> int:
                     event_code=code,
                     name=name,
                     venue=venue,
+                    timezone=str(DEMO_TIMEZONE),
                     category=category,
                     starts_at=starts_at,
                     ticket_price=Decimal(price),

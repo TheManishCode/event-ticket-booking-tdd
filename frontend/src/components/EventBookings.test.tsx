@@ -9,6 +9,7 @@ const event: Event = {
   event_code: 'KATA-1',
   name: 'Invariant Night',
   venue: 'Mysuru',
+  timezone: 'Asia/Kolkata',
   category: 'concert',
   starts_at: '2026-12-20T18:30:00Z',
   ticket_price: '500.00',

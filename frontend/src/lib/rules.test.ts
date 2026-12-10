@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking, Event } from '../api/types'
-import { canBook, canCancel, clampTickets, formatDateTime } from './rules'
+import {
+  canBook,
+  canCancel,
+  clampTickets,
+  formatDateTime,
+  fromZonedInput,
+  toZonedInput,
+} from './rules'
 
 const event = (overrides: Partial<Event> = {}): Event => ({
   id: 'e1',
   event_code: 'KATA-1',
   name: 'Kata Live',
   venue: 'Bengaluru',
+  timezone: 'Asia/Kolkata',
   category: 'concert',
   starts_at: '2030-01-01T18:30:00+00:00',
   ticket_price: '499.00',
@@ -79,5 +87,24 @@ describe('formatDateTime', () => {
 
   it('returns the value unchanged when it is not a date', () => {
     expect(formatDateTime('not a date')).toBe('not a date')
+  })
+})
+
+describe('the event zone', () => {
+  it('renders an instant in the zone the event named', () => {
+    expect(formatDateTime('2026-12-13T14:00:00Z', 'Europe/London')).toBe('13 Dec 2026, 2:00 pm GMT')
+    expect(formatDateTime('2026-12-13T14:00:00Z', 'Asia/Kolkata')).toBe('13 Dec 2026, 7:30 pm IST')
+  })
+
+  it('round-trips a wall clock through the zone it was typed in', () => {
+    for (const zone of ['Asia/Kolkata', 'Europe/London', 'America/New_York']) {
+      const typed = '2027-03-01T19:30'
+      expect(toZonedInput(fromZonedInput(typed, zone), zone)).toBe(typed)
+    }
+  })
+
+  it('reads a wall clock as the zone it was typed in, not as the browser zone', () => {
+    expect(fromZonedInput('2027-03-01T19:30', 'Asia/Kolkata')).toBe('2027-03-01T14:00:00.000Z')
+    expect(fromZonedInput('2027-03-01T19:30', 'Europe/London')).toBe('2027-03-01T19:30:00.000Z')
   })
 })

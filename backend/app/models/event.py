@@ -29,6 +29,12 @@ class Event(Base):
     event_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     venue: Mapped[str] = mapped_column(String(200), nullable=False)
+    # A venue name is not a time zone. Every public time is shown in the event's
+    # own zone, so the zone is data on the event rather than a guess from the
+    # venue string or a constant in the frontend.
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default="Asia/Kolkata"
+    )
     category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     ticket_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)

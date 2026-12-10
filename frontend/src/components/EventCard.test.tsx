@@ -8,6 +8,7 @@ const baseEvent: Event = {
   event_code: 'KATA-1',
   name: 'Kata Live',
   venue: 'Bengaluru',
+  timezone: 'Asia/Kolkata',
   category: 'concert',
   starts_at: '2030-01-01T18:30:00+00:00',
   ticket_price: '499.00',

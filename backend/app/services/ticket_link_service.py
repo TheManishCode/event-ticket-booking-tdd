@@ -46,6 +46,7 @@ class TicketView:
     booking_id: uuid.UUID
     event_name: str
     venue: str
+    timezone: str
     starts_at: datetime
     tickets: int
     status: str
@@ -203,6 +204,7 @@ def describe(session: Session, token: str) -> TicketView:
         booking_id=booking.id,
         event_name=event.name if event else "",
         venue=event.venue if event else "",
+        timezone=event.timezone if event else "Asia/Kolkata",
         starts_at=event.starts_at if event else booking.booked_at,
         tickets=booking.tickets,
         status=booking.status,
@@ -269,6 +271,7 @@ def consume(session: Session, token: str) -> TicketView:
         booking_id=booking.id,
         event_name=event.name if event else "",
         venue=event.venue if event else "",
+        timezone=event.timezone if event else "Asia/Kolkata",
         starts_at=event.starts_at if event else booking.booked_at,
         tickets=booking.tickets,
         status=booking.status,

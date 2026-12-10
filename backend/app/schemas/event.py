@@ -5,29 +5,51 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, Field, field_validator
 
 Category = Literal["concert", "conference", "sports", "theatre", "other"]
+
+DEFAULT_TIMEZONE = "Asia/Kolkata"
+
+
+def _known_zone(value: str | None) -> str | None:
+    """Only a real IANA zone, because every displayed time depends on it."""
+    if value is None:
+        return None
+    name = value.strip()
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"{name!r} is not a time zone this server knows.") from exc
+    return name
 
 
 class EventCreate(BaseModel):
     event_code: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=200)
     venue: str = Field(min_length=1, max_length=200)
+    timezone: str = Field(default=DEFAULT_TIMEZONE, max_length=64)
     category: Category
     starts_at: datetime
     ticket_price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     seats_total: int = Field(gt=0, le=1_000_000)
+
+    _zone_is_known = field_validator("timezone")(_known_zone)
 
 
 class EventUpdate(BaseModel):
     event_code: str | None = Field(default=None, min_length=1, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     venue: str | None = Field(default=None, min_length=1, max_length=200)
+    timezone: str | None = Field(default=None, max_length=64)
     category: Category | None = None
     starts_at: datetime | None = None
     ticket_price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     seats_total: int | None = Field(default=None, gt=0, le=1_000_000)
+
+    _zone_is_known = field_validator("timezone")(_known_zone)
 
 
 class AddSeatsRequest(BaseModel):
@@ -39,6 +61,7 @@ class EventResponse(BaseModel):
     event_code: str
     name: str
     venue: str
+    timezone: str
     category: str
     starts_at: datetime
     ticket_price: Decimal

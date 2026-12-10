@@ -100,7 +100,7 @@ export function Ticket() {
             </p>
             <h2 className="mt-1 text-lg font-semibold">{ticket.event_name}</h2>
             <p className="mt-1 text-sm text-muted">
-              {ticket.venue} · {formatDateTime(ticket.starts_at)}
+              {ticket.venue} · {formatDateTime(ticket.starts_at, ticket.timezone)}
             </p>
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div>

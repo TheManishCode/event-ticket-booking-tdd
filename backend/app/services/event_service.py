@@ -23,6 +23,7 @@ def create(session: Session, payload: EventCreate, *, created_by: uuid.UUID) -> 
         event_code=payload.event_code,
         name=payload.name.strip(),
         venue=payload.venue.strip(),
+        timezone=payload.timezone,
         category=payload.category,
         starts_at=payload.starts_at,
         ticket_price=payload.ticket_price,

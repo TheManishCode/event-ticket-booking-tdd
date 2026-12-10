@@ -28,7 +28,7 @@ export function EventCard({ event, onBook, now }: Props) {
         <h3 className="mt-2 text-lg font-semibold leading-snug text-ink">{event.name}</h3>
         <p className="mt-1 text-sm text-ink-soft">{event.venue}</p>
         <p className="mt-3 text-sm text-muted">
-          <time dateTime={event.starts_at}>{formatDateTime(event.starts_at)}</time>
+          <time dateTime={event.starts_at}>{formatDateTime(event.starts_at, event.timezone)}</time>
         </p>
         {scarce && (
           <p className="mt-2 inline-flex w-fit rounded-full bg-warn-soft px-2.5 py-1 text-xs font-medium text-warn">
