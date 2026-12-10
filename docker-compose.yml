@@ -22,6 +22,12 @@ services:
       ACCESS_TOKEN_MINUTES: "15"
       # Local only. Production refuses to start without a real 32-byte key.
       TICKET_LINK_KEY: "bG9jYWwtZGV2ZWxvcG1lbnQtdGlja2V0LWtleS0zMmI"
+      # The seed only runs in development and only creates the administrator
+      # whose password you set here. Leave it unset and the app starts with no
+      # administrator, which is the safe default.
+      ENVIRONMENT: development
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@kata.dev}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy

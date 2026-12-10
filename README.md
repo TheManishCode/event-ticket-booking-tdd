@@ -77,7 +77,7 @@ Then, in PowerShell or Git Bash:
 
 1. `git clone https://github.com/TheManishCode/event-ticket-booking-tdd.git`
 2. `cd event-ticket-booking-tdd`
-3. `docker compose up --build`
+3. `SEED_ADMIN_PASSWORD='pick-a-long-one' docker compose up --build`
    The first run pulls four images (postgres:16, python:3.12-slim, node:22-alpine,
    nginx:1.27-alpine) and builds the API and SPA images, so give it a few minutes.
    Leave the window open; it prints the container logs.
@@ -85,9 +85,11 @@ Then, in PowerShell or Git Bash:
    <http://localhost:5173>. The API applies migrations and seeds the demo
    accounts and events on start, so the events page has content on the first
    load.
-5. Sign in at <http://localhost:5173/login> as `admin@kata.dev` /
-   `admin-password-123` for the admin pages, or `asha@kata.dev` /
-   `user-password-123` for a plain user. Nothing needs to be created by hand.
+5. Sign in at <http://localhost:5173/login>. The seed creates the buyer
+   `asha@kata.dev` / `user-password-123` for you. The administrator is yours to
+   name: set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (15 characters or more)
+   in `docker-compose.yml` before `docker compose up`, and the seed creates that
+   account. There is no default administrator password in this repository.
 6. `docker compose down` stops it and keeps the database; `docker compose down -v`
    also throws the database away, so the next start seeds a fresh one.
 
@@ -108,12 +110,20 @@ The `Makefile` targets are shortcuts for Linux and macOS; on Windows use the
 
 | Role | Email | Password |
 |---|---|---|
-| Administrator | `admin@kata.dev` | `admin-password-123` |
 | User | `asha@kata.dev` | `user-password-123` |
+| Administrator | whatever you set in `SEED_ADMIN_EMAIL` | whatever you set in `SEED_ADMIN_PASSWORD` |
 
-These are development defaults from `backend/scripts/seed.py`. Override them with
-`SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL` and `SEED_USER_PASSWORD`,
-and never reuse them anywhere real.
+The buyer is a development fixture in `backend/scripts/seed.py`. The
+administrator is created only from the environment, because a password that is
+written in a public repository is not a password.
+
+The seed runs on every container start, so it gates itself: outside
+`ENVIRONMENT=development` it writes nothing at all, and without
+`SEED_ADMIN_PASSWORD` it creates no administrator and says so in the logs. The
+same setting turns off `/docs`, `/redoc` and `/openapi.json`, so a deployed API
+does not publish a map of its own routes. Override the buyer with
+`SEED_USER_EMAIL` and `SEED_USER_PASSWORD`, and never reuse these values
+anywhere real.
 
 ### Without containers
 

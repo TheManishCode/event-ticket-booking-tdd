@@ -1,10 +1,19 @@
-"""Create a known admin, a demo user and a handful of events.
+"""Create the first administrator, a demo buyer and a handful of events.
 
 Run inside the api container or a local venv:
-    python -m scripts.seed
-Credentials come from SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, SEED_USER_EMAIL and
-SEED_USER_PASSWORD, with development defaults so `docker compose up` gives a
-working demo. Never point this at production.
+    SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... python -m scripts.seed
+
+Two rules, because this script runs on every container boot:
+
+* It does nothing at all unless ENVIRONMENT is development. A deployed app must
+  never inherit a demo administrator whose password is written in the repo.
+* Even in development the administrator comes from the environment. There is no
+  default administrator password anywhere in this tree; without
+  SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD the script creates no administrator
+  and says so.
+
+The demo buyer is a development fixture for the screenshots and the walkthrough,
+and exists only under the same development gate.
 """
 
 import os
@@ -13,14 +22,20 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.db import get_session_factory
 from app.core.security import hash_password
 from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
 
+MINIMUM_PASSWORD_LENGTH = 15
+
 
 def demo_credentials() -> list[tuple[str, str, str]]:
-    """The accounts the README documents, so a test can prove they work through the API.
+    """Development-only accounts, for the walkthrough and the screenshots.
+
+    The administrator is deliberately absent: it is created from
+    SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD, never from a literal here.
 
     The addresses use a real top-level domain on purpose: the API validates
     emails, and a reserved name such as `.local` is rejected at sign-in even
@@ -28,16 +43,25 @@ def demo_credentials() -> list[tuple[str, str, str]]:
     """
     return [
         (
-            ROLE_ADMIN,
-            os.getenv("SEED_ADMIN_EMAIL", "admin@kata.dev"),
-            os.getenv("SEED_ADMIN_PASSWORD", "admin-password-123"),
-        ),
-        (
             ROLE_USER,
             os.getenv("SEED_USER_EMAIL", "asha@kata.dev"),
             os.getenv("SEED_USER_PASSWORD", "user-password-123"),
         ),
     ]
+
+
+def admin_credentials() -> tuple[str, str] | None:
+    """The operator's first administrator, or None when they have not set one."""
+    email = os.getenv("SEED_ADMIN_EMAIL", "").strip()
+    password = os.getenv("SEED_ADMIN_PASSWORD", "")
+    if not email or not password:
+        return None
+    return email, password
+
+
+def environment_allows_seeding() -> bool:
+    """Only a development process may create demo data."""
+    return get_settings().environment.lower() == "development"
 
 
 def _ensure_user(session, email: str, password: str, role: str) -> User:
@@ -49,16 +73,35 @@ def _ensure_user(session, email: str, password: str, role: str) -> User:
     return user
 
 
-def main() -> None:
+def main() -> int:
+    """Seed development data. Returns 0 whether or not it wrote anything."""
+    if not environment_allows_seeding():
+        print(
+            "seed: not run - ENVIRONMENT is "
+            f"{get_settings().environment!r}, and demo data is development only."
+        )
+        return 0
+
+    operator = admin_credentials()
+    if operator is None:
+        print(
+            "seed: no administrator created - set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD "
+            "to the first administrator you want. Nothing was written."
+        )
+        return 0
+    admin_email, admin_password = operator
+    if len(admin_password) < MINIMUM_PASSWORD_LENGTH:
+        print(
+            f"seed: SEED_ADMIN_PASSWORD must be at least {MINIMUM_PASSWORD_LENGTH} characters. "
+            "Nothing was written."
+        )
+        return 0
+
     session = get_session_factory()()
-    admin: User | None = None
+    admin = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
     accounts = demo_credentials()
     for role, email, password in accounts:
-        created = _ensure_user(session, email, password, role)
-        if role == ROLE_ADMIN:
-            admin = created
-    if admin is None:  # pragma: no cover - demo_credentials always includes an admin
-        raise RuntimeError("the demo credentials list needs an administrator")
+        _ensure_user(session, email, password, role)
 
     now = datetime.now(timezone.utc)
     demo_events = [
@@ -86,8 +129,9 @@ def main() -> None:
             )
     session.commit()
     summary = ", ".join(f"{role}={email}" for role, email, _ in accounts)
-    print(f"seeded {summary} events={len(demo_events)}")
+    print(f"seeded admin={admin_email} {summary} events={len(demo_events)}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

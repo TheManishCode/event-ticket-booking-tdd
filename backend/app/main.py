@@ -15,10 +15,16 @@ def create_app() -> FastAPI:
     settings.assert_startable()
     install_log_redaction()
 
+    # The schema is a map of every route and payload, so it is served only in
+    # development: outside it /docs, /redoc and /openapi.json do not exist.
+    docs = settings.docs_enabled
     app = FastAPI(
         title="Event Ticket Booking System",
         version="0.1.0",
         description="TDD kata submission for the Incubyte Software Craftsperson Apprenticeship.",
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
     )
     app.add_exception_handler(AppError, app_error_handler)
     app.add_middleware(SecurityHeadersMiddleware)

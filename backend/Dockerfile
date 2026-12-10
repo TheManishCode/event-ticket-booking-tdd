@@ -22,4 +22,7 @@ USER app
 
 EXPOSE 8000
 
+# The seed runs on every boot, so it gates itself: outside ENVIRONMENT=development
+# it writes nothing, and it never creates an administrator from a password in the
+# repository. Keep it in the start command; do not rely on remembering to skip it.
 CMD ["sh", "-c", "alembic upgrade head && python -m scripts.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]

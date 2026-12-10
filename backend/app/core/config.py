@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     trusted_proxies: str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
 
     @property
+    def docs_enabled(self) -> bool:
+        """Interactive API docs are a development tool, not a public map of the API."""
+        return self.environment.lower() == "development"
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """The explicit browser origins allowed to call the API, from a comma-separated list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
