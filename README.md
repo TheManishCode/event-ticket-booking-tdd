@@ -14,6 +14,11 @@ implementation that makes it pass, so the history reads as the work happened.
 - Book a number of tickets for an event. Seats decrease atomically, so two people
   booking the last seat at the same instant cannot oversell it.
 - See your bookings and cancel one before the event starts; the seats go back.
+- Ask a question in plain English ("how long do you hold seats for?", "when is the
+  craft conference?"). The answer cites the policy sentence or the event row it
+  came from, and the app says it does not know rather than guessing.
+- Issue a single-use admission link for a booking: encrypted, expires, and
+  admitted exactly once.
 - As an administrator: create events, update them, add seats, delete an event that
   has no bookings.
 
@@ -29,6 +34,7 @@ user so a retried booking does not take a second set of seats.
 | API | FastAPI, SQLAlchemy 2.0, Alembic |
 | Database | PostgreSQL 16 |
 | Auth | JWT (PyJWT), Argon2id password hashing |
+| Admission links | JWE `dir` + `A256GCM` (jwcrypto) |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS |
 | Tests | pytest against a real PostgreSQL, Vitest + Testing Library |
 
@@ -79,6 +85,8 @@ cd backend
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 export DATABASE_URL="postgresql+psycopg://postgres:postgres@localhost:5432/booking"
+# 32 bytes, base64url: python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))"
+export TICKET_LINK_KEY="<the value you just printed>"
 alembic upgrade head
 python -m scripts.seed
 uvicorn app.main:app --reload
@@ -187,6 +195,39 @@ is enforced on every hold endpoint and swept by `python -m scripts.reap_holds`.
 The reasoning, the cost and when I would run it are in
 [`docs/design-notes.md`](docs/design-notes.md).
 
+## Asking the app a question
+
+`POST /api/ask` answers questions about the written policies and the event
+catalogue with citations, and refuses when the corpus does not cover the
+question. Retrieval is hybrid: tf-idf over stemmed terms plus a deterministic
+local embedding, blended per sentence and per document. Documents are indexed at
+sentence level, so a citation points at the rule that answers rather than the
+paragraph around it.
+
+There is no hosted model and no API key: the embedding is computed locally and
+deterministically, which keeps the demo runnable offline and keeps the test
+suite honest. The quality tradeoff is written down in
+[`docs/design-notes.md`](docs/design-notes.md).
+
+The eval is a gate, not a script someone remembers to run. `tests/test_retrieval.py`
+runs 21 questions in the normal suite and fails CI if precision@3 drops below
+0.80, refusal accuracy below 0.90, or any answer comes back without a citation.
+Current numbers: **precision@3 0.86, refusal accuracy 1.00, every answer cited**.
+
+## Admission links
+
+`POST /api/bookings/{id}/ticket-link` mints one link for one booking;
+`GET /api/tickets/{token}` redeems it without a session, because the token is the
+credential.
+
+The token is a JWE, not a signed JWT: `dir` key management with `A256GCM`
+content encryption, both Recommended by RFC 7518, so the booking id and seat
+count are encrypted in the URL rather than readable by anyone who sees it. The
+`jti` claim is written to a `ticket_links` row when the link is issued and
+consumed by one conditional `UPDATE`, so a forwarded link is admitted once.
+Tampering, an unknown key, expiry and replay each have their own test, and key
+rotation works through `TICKET_LINK_KEY_PREVIOUS`.
+
 ## Layout
 
 ```
@@ -196,6 +237,7 @@ backend/
   scripts/seed.py demo accounts and events
   tests/          pytest suite against real PostgreSQL
 frontend/
+  app/retrieval/  chunker, local embedder, policy corpus, hybrid search
   src/api/        typed client and the refresh-and-retry path
   src/lib/        booking rules shared by the components
   src/components/ event card, booking dialog, booking list

@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import install_log_redaction
-from app.routers import auth, bookings, events, holds, ticket_links
+from app.routers import ask, auth, bookings, events, holds, ticket_links
 
 
 def create_app() -> FastAPI:
@@ -36,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(bookings.router)
     app.include_router(ticket_links.router)
+    app.include_router(ask.router)
     if settings.hold_enabled:
         app.include_router(holds.router)
 
