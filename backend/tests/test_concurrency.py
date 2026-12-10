@@ -68,9 +68,7 @@ def test_two_bookings_for_the_last_seat_cannot_both_succeed(factories, last_seat
     session.close()
 
 
-def test_two_cancellations_of_the_same_booking_cannot_both_succeed(
-    factories, last_seat_event
-) -> None:
+def test_two_cancellations_of_the_same_booking_cannot_both_succeed(factories, last_seat_event) -> None:
     session = factories()
     booking = booking_service.book(
         session,

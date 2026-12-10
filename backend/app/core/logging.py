@@ -14,15 +14,13 @@ class RedactingFilter(logging.Filter):
         headers = getattr(record, "headers", None)
         if isinstance(headers, dict):
             record.headers = {
-                name: ("***" if name.lower() in _HEADER_NAMES else value)
-                for name, value in headers.items()
+                name: ("***" if name.lower() in _HEADER_NAMES else value) for name, value in headers.items()
             }
         if isinstance(record.msg, str):
             record.msg = _TOKEN_PATTERN.sub(r"\1***", record.msg)
         if record.args:
             record.args = tuple(
-                _TOKEN_PATTERN.sub(r"\1***", arg) if isinstance(arg, str) else arg
-                for arg in record.args
+                _TOKEN_PATTERN.sub(r"\1***", arg) if isinstance(arg, str) else arg for arg in record.args
             )
         return True
 

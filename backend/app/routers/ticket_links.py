@@ -25,9 +25,7 @@ def issue_link(
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> TicketLinkResponse:
-    issued = ticket_link_service.issue_for_owner(
-        session, user_id=user.id, booking_id=booking_id
-    )
+    issued = ticket_link_service.issue_for_owner(session, user_id=user.id, booking_id=booking_id)
     return TicketLinkResponse(token=issued.token, expires_at=issued.expires_at)
 
 

@@ -224,9 +224,7 @@ def consume(session: Session, token: str) -> TicketView:
 
 def issue_for_owner(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> IssuedLink:
     """Only the person who booked may mint a link, and a stranger learns nothing."""
-    booking = session.scalar(
-        select(Booking).where(Booking.id == booking_id, Booking.user_id == user_id)
-    )
+    booking = session.scalar(select(Booking).where(Booking.id == booking_id, Booking.user_id == user_id))
     if booking is None:
         raise AppError("booking_not_found", "That booking does not exist.", 404)
     return issue(session, booking_id=booking.id)

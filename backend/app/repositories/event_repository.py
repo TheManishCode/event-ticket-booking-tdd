@@ -28,9 +28,7 @@ def create(session: Session, **fields) -> Event:
         session.flush()
     except IntegrityError as exc:
         session.rollback()
-        raise AppError(
-            "EVENT_CODE_TAKEN", "Another event already uses that event code.", 409
-        ) from exc
+        raise AppError("EVENT_CODE_TAKEN", "Another event already uses that event code.", 409) from exc
     return event
 
 
@@ -39,9 +37,7 @@ def save(session: Session, event: Event) -> Event:
         session.flush()
     except IntegrityError as exc:
         session.rollback()
-        raise AppError(
-            "EVENT_CODE_TAKEN", "Another event already uses that event code.", 409
-        ) from exc
+        raise AppError("EVENT_CODE_TAKEN", "Another event already uses that event code.", 409) from exc
     return event
 
 

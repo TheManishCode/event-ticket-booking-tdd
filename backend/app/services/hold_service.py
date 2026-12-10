@@ -25,7 +25,18 @@ from app.models.hold import (
 )
 from app.repositories import event_repository
 
-HOLD_TTL = timedelta(minutes=10)
+
+def _ttl() -> timedelta:
+    return timedelta(minutes=get_settings().hold_ttl_minutes)
+
+
+def _seats_left_message(seats: int) -> str:
+    """Say how many are left in words a person would use."""
+    if seats == 0:
+        return "This event is sold out."
+    if seats == 1:
+        return "Only 1 seat is left for this event."
+    return f"Only {seats} seats are left for this event."
 
 
 def _now() -> datetime:
@@ -80,7 +91,7 @@ def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets
         session.rollback()
         raise AppError(
             "INSUFFICIENT_SEATS",
-            f"Only {event.seats_available} seat(s) remain for this event.",
+            _seats_left_message(event.seats_available),
             409,
         )
 
@@ -90,7 +101,7 @@ def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets
         tickets=tickets,
         unit_price=event.ticket_price,
         status=STATUS_HELD,
-        expires_at=_now() + HOLD_TTL,
+        expires_at=_now() + _ttl(),
     )
     session.add(hold)
     session.commit()

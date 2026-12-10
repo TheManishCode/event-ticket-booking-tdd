@@ -30,16 +30,12 @@ def get_for_update(session: Session, booking_id: uuid.UUID) -> Booking | None:
 
 
 def find_by_idempotency_key(session: Session, user_id: uuid.UUID, key: str) -> Booking | None:
-    statement = select(Booking).where(
-        Booking.user_id == user_id, Booking.idempotency_key == key
-    )
+    statement = select(Booking).where(Booking.user_id == user_id, Booking.idempotency_key == key)
     return session.scalar(statement)
 
 
 def list_for_user(session: Session, user_id: uuid.UUID) -> list[Booking]:
-    statement = (
-        select(Booking).where(Booking.user_id == user_id).order_by(Booking.booked_at.desc())
-    )
+    statement = select(Booking).where(Booking.user_id == user_id).order_by(Booking.booked_at.desc())
     return list(session.scalars(statement))
 
 

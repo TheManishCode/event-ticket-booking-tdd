@@ -48,9 +48,7 @@ def test_login_returns_a_token_for_valid_credentials(client: TestClient) -> None
 def test_login_rejects_a_wrong_password(client: TestClient) -> None:
     client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
 
-    response = client.post(
-        "/api/auth/login", json={"email": "asha@example.com", "password": "wrong horse"}
-    )
+    response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": "wrong horse"})
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "INVALID_CREDENTIALS"

@@ -61,9 +61,7 @@ def register(
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(
-    payload: LoginRequest, request: Request, session: Session = Depends(get_session)
-) -> TokenResponse:
+def login(payload: LoginRequest, request: Request, session: Session = Depends(get_session)) -> TokenResponse:
     keys = [
         f"login:ip:{_client_ip(request)}",
         f"login:email:{payload.email.lower()}",

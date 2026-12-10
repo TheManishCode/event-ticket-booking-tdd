@@ -35,7 +35,9 @@ def small_limit(monkeypatch):
 
 def test_ask_is_limited_per_address_and_says_when_to_come_back(client: TestClient, clock) -> None:
     for _ in range(3):
-        assert client.post("/api/ask", json={"question": "how long do you hold seats for?"}).status_code == 200
+        assert (
+            client.post("/api/ask", json={"question": "how long do you hold seats for?"}).status_code == 200
+        )
 
     blocked = client.post("/api/ask", json={"question": "how long do you hold seats for?"})
 
@@ -54,9 +56,7 @@ def test_the_window_reopens_after_it_passes(client: TestClient, clock) -> None:
     assert client.post("/api/ask", json={"question": "how long do you hold seats for?"}).status_code == 200
 
 
-def test_redeeming_a_ticket_link_is_limited_too(
-    client: TestClient, clock, db_session
-) -> None:
+def test_redeeming_a_ticket_link_is_limited_too(client: TestClient, clock, db_session) -> None:
     db_session.add(
         User(
             email="admin@example.com",
@@ -99,9 +99,7 @@ def test_redeeming_a_ticket_link_is_limited_too(
     assert booking["status"] == "confirmed"
 
 
-def test_the_limit_is_counted_per_path_not_per_caller(
-    client: TestClient, clock
-) -> None:
+def test_the_limit_is_counted_per_path_not_per_caller(client: TestClient, clock) -> None:
     for _ in range(3):
         client.post("/api/ask", json={"question": "how long do you hold seats for?"})
 
@@ -139,9 +137,7 @@ def test_private_networks_are_trusted_by_default_and_public_ones_are_not() -> No
     assert rate_limit.is_trusted_proxy("not-an-address") is False
 
 
-def test_two_callers_behind_one_proxy_get_their_own_budgets(
-    client: TestClient, clock, monkeypatch
-) -> None:
+def test_two_callers_behind_one_proxy_get_their_own_budgets(client: TestClient, clock, monkeypatch) -> None:
     monkeypatch.setattr(rate_limit, "is_trusted_proxy", lambda host: True)
 
     for _ in range(3):
@@ -185,6 +181,5 @@ def test_redeeming_a_link_is_keyed_on_the_forwarded_client_too(
 
     assert codes == [400, 400, 400, 429]
     assert (
-        client.get("/api/tickets/not-a-token", headers={"X-Forwarded-For": "203.0.113.10"}).status_code
-        == 400
+        client.get("/api/tickets/not-a-token", headers={"X-Forwarded-For": "203.0.113.10"}).status_code == 400
     )

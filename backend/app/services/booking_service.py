@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
 from app.repositories import booking_repository, event_repository
+from app.services import hold_service
 
 
 def _now() -> datetime:
@@ -27,6 +28,10 @@ def book(
 ) -> Booking:
     """Book tickets for an event, or explain precisely why that is not possible."""
     _refuse_too_many(tickets)
+
+    # Seats held by a checkout that ran out of time belong back in inventory, and
+    # the next person to try is the natural moment to notice. Idempotent.
+    hold_service.expire_due(session, event_id=event_id)
 
     if idempotency_key:
         existing = booking_repository.find_by_idempotency_key(session, user_id, idempotency_key)
@@ -65,6 +70,15 @@ def book(
     return booking
 
 
+def _seats_left_message(seats: int) -> str:
+    """Say how many are left in words a person would use."""
+    if seats == 0:
+        return "This event is sold out."
+    if seats == 1:
+        return "Only 1 seat is left for this event."
+    return f"Only {seats} seats are left for this event."
+
+
 def _refuse_too_many(tickets: int) -> None:
     """The ceiling is a server rule, not a dialog hint a direct call can ignore."""
     ceiling = get_settings().max_tickets_per_booking
@@ -86,7 +100,7 @@ def _booking_conflict(session: Session, event_id: uuid.UUID, tickets: int) -> Ap
         return AppError("EVENT_PAST", "That event has already started.", 409)
     return AppError(
         "INSUFFICIENT_SEATS",
-        f"Only {event.seats_available} seat(s) remain for this event.",
+        _seats_left_message(event.seats_available),
         409,
         {"requested": tickets, "available": event.seats_available},
     )

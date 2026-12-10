@@ -9,7 +9,9 @@ from app.models.user import ROLE_ADMIN, User
 
 @pytest.fixture
 def admin_headers(client: TestClient, db_session) -> dict:
-    admin = User(email="admin@example.com", password_hash=hash_password("admin password phrase"), role=ROLE_ADMIN)
+    admin = User(
+        email="admin@example.com", password_hash=hash_password("admin password phrase"), role=ROLE_ADMIN
+    )
     db_session.add(admin)
     db_session.commit()
     token = client.post(
@@ -77,9 +79,7 @@ def test_event_code_is_normalised_before_the_uniqueness_check(
 ) -> None:
     client.post("/api/events", json=event_payload(event_code="kata-001"), headers=admin_headers)
 
-    response = client.post(
-        "/api/events", json=event_payload(event_code="  KATA-001 "), headers=admin_headers
-    )
+    response = client.post("/api/events", json=event_payload(event_code="  KATA-001 "), headers=admin_headers)
 
     assert response.status_code == 409
 
@@ -98,9 +98,7 @@ def test_admin_can_update_an_event(client: TestClient, admin_headers: dict) -> N
 def test_admin_can_add_seats(client: TestClient, admin_headers: dict) -> None:
     event_id = client.post("/api/events", json=event_payload(), headers=admin_headers).json()["id"]
 
-    response = client.post(
-        f"/api/events/{event_id}/add-seats", json={"seats": 50}, headers=admin_headers
-    )
+    response = client.post(f"/api/events/{event_id}/add-seats", json={"seats": 50}, headers=admin_headers)
 
     assert response.status_code == 200
     assert response.json()["seats_available"] == 150
@@ -129,9 +127,7 @@ def test_listing_returns_only_upcoming_events(client: TestClient, admin_headers:
     assert [event["event_code"] for event in response.json()] == ["KATA-001"]
 
 
-def test_search_filters_by_name_venue_category_and_price(
-    client: TestClient, admin_headers: dict
-) -> None:
+def test_search_filters_by_name_venue_category_and_price(client: TestClient, admin_headers: dict) -> None:
     client.post("/api/events", json=event_payload(), headers=admin_headers)
     client.post(
         "/api/events",
@@ -146,15 +142,9 @@ def test_search_filters_by_name_venue_category_and_price(
     )
 
     assert [e["event_code"] for e in client.get("/api/events/search?name=data").json()] == ["KATA-002"]
-    assert [e["event_code"] for e in client.get("/api/events/search?venue=mysuru").json()] == [
-        "KATA-002"
-    ]
-    assert [e["event_code"] for e in client.get("/api/events/search?category=concert").json()] == [
-        "KATA-001"
-    ]
-    assert [e["event_code"] for e in client.get("/api/events/search?max_price=600").json()] == [
-        "KATA-001"
-    ]
+    assert [e["event_code"] for e in client.get("/api/events/search?venue=mysuru").json()] == ["KATA-002"]
+    assert [e["event_code"] for e in client.get("/api/events/search?category=concert").json()] == ["KATA-001"]
+    assert [e["event_code"] for e in client.get("/api/events/search?max_price=600").json()] == ["KATA-001"]
 
 
 def test_search_filters_by_date_range(client: TestClient, admin_headers: dict) -> None:

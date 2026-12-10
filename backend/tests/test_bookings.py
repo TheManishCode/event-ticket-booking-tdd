@@ -54,9 +54,7 @@ def event(client: TestClient, admin_headers: dict) -> dict:
 def test_booking_takes_seats_and_snapshots_the_price(
     client: TestClient, user_headers: dict, event: dict
 ) -> None:
-    response = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 3}, headers=user_headers
-    )
+    response = client.post(f"/api/events/{event['id']}/book", json={"tickets": 3}, headers=user_headers)
 
     assert response.status_code == 201
     booking = response.json()
@@ -70,9 +68,7 @@ def test_booking_takes_seats_and_snapshots_the_price(
 def test_booking_more_tickets_than_available_is_refused_and_changes_nothing(
     client: TestClient, user_headers: dict, event: dict
 ) -> None:
-    response = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 11}, headers=user_headers
-    )
+    response = client.post(f"/api/events/{event['id']}/book", json={"tickets": 11}, headers=user_headers)
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "INSUFFICIENT_SEATS"
@@ -120,9 +116,7 @@ def test_booking_a_missing_event_returns_404(client: TestClient, user_headers: d
 def test_booking_zero_tickets_is_a_validation_error(
     client: TestClient, user_headers: dict, event: dict
 ) -> None:
-    response = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 0}, headers=user_headers
-    )
+    response = client.post(f"/api/events/{event['id']}/book", json={"tickets": 0}, headers=user_headers)
 
     assert response.status_code == 422
 
@@ -142,9 +136,7 @@ def test_my_bookings_lists_only_the_callers_bookings(
 
 
 def test_cancelling_returns_the_seats(client: TestClient, user_headers: dict, event: dict) -> None:
-    booking = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 4}, headers=user_headers
-    ).json()
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 4}, headers=user_headers).json()
 
     response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers)
 
@@ -156,9 +148,7 @@ def test_cancelling_returns_the_seats(client: TestClient, user_headers: dict, ev
 def test_only_the_booker_can_cancel(
     client: TestClient, user_headers: dict, other_user_headers: dict, event: dict
 ) -> None:
-    booking = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers
-    ).json()
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers).json()
 
     response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=other_user_headers)
 
@@ -166,12 +156,8 @@ def test_only_the_booker_can_cancel(
     assert response.json()["error"]["code"] == "NOT_BOOKING_OWNER"
 
 
-def test_a_booking_cannot_be_cancelled_twice(
-    client: TestClient, user_headers: dict, event: dict
-) -> None:
-    booking = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers
-    ).json()
+def test_a_booking_cannot_be_cancelled_twice(client: TestClient, user_headers: dict, event: dict) -> None:
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers).json()
     client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers)
 
     response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers)
@@ -197,9 +183,7 @@ def test_a_booking_cannot_be_cancelled_after_the_event_starts(
         },
         headers=admin_headers,
     ).json()
-    booking = client.post(
-        f"/api/events/{soon['id']}/book", json={"tickets": 1}, headers=user_headers
-    ).json()
+    booking = client.post(f"/api/events/{soon['id']}/book", json={"tickets": 1}, headers=user_headers).json()
     client.put(
         f"/api/events/{soon['id']}",
         json={"starts_at": "2020-01-01T10:00:00+00:00"},
@@ -226,9 +210,7 @@ def test_an_event_with_bookings_cannot_be_deleted(
 def test_the_booking_keeps_the_price_it_was_sold_at(
     client: TestClient, admin_headers: dict, user_headers: dict, event: dict
 ) -> None:
-    booking = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers
-    ).json()
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers).json()
     client.put(f"/api/events/{event['id']}", json={"ticket_price": "999.00"}, headers=admin_headers)
 
     response = client.get("/api/bookings/me", headers=user_headers)
@@ -312,9 +294,7 @@ def test_twenty_tickets_is_allowed(client: TestClient, user_headers: dict, admin
 def test_zero_and_negative_tickets_are_refused_not_treated_as_one(
     client: TestClient, user_headers: dict, event: dict, tickets: int
 ) -> None:
-    response = client.post(
-        f"/api/events/{event['id']}/book", json={"tickets": tickets}, headers=user_headers
-    )
+    response = client.post(f"/api/events/{event['id']}/book", json={"tickets": tickets}, headers=user_headers)
 
     assert response.status_code == 422
     assert client.get(f"/api/events/{event['id']}").json()["seats_available"] == 10

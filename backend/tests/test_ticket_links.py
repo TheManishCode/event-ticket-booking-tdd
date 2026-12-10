@@ -53,9 +53,7 @@ def admin_headers(client: TestClient, db_session) -> dict:
 
 @pytest.fixture
 def user_headers(client: TestClient) -> dict:
-    client.post(
-        "/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"}
-    )
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": "correct horse battery"})
     token = client.post(
         "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
@@ -64,9 +62,7 @@ def user_headers(client: TestClient) -> dict:
 
 @pytest.fixture
 def other_user_headers(client: TestClient) -> dict:
-    client.post(
-        "/api/auth/register", json={"email": "ravi@example.com", "password": "correct horse battery"}
-    )
+    client.post("/api/auth/register", json={"email": "ravi@example.com", "password": "correct horse battery"})
     token = client.post(
         "/api/auth/login", json={"email": "ravi@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
@@ -88,18 +84,14 @@ def booking(client: TestClient, admin_headers: dict, user_headers: dict) -> dict
             "seats_total": 10,
         },
     ).json()
-    return client.post(
-        f"/api/events/{event['id']}/book", headers=user_headers, json={"tickets": 2}
-    ).json()
+    return client.post(f"/api/events/{event['id']}/book", headers=user_headers, json={"tickets": 2}).json()
 
 
 def test_reading_the_pass_does_not_spend_it(
     client: TestClient, user_headers: dict, booking: dict, link_keys
 ) -> None:
     """A chat app unfurls a pasted link with a GET. That must not burn the ticket."""
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
 
     for _ in range(3):
         shown = client.get(f"/api/tickets/{token}")
@@ -132,9 +124,7 @@ def test_an_owner_can_issue_a_link_and_it_resolves_to_the_booking(
 def test_the_link_does_not_carry_the_booking_in_plain_text(
     client: TestClient, user_headers: dict, booking: dict, link_keys
 ) -> None:
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
 
     assert booking["id"] not in token
     assert "KATA-LINK-1" not in token
@@ -144,9 +134,7 @@ def test_the_link_does_not_carry_the_booking_in_plain_text(
 def test_a_tampered_token_is_rejected(
     client: TestClient, user_headers: dict, booking: dict, link_keys
 ) -> None:
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
     parts = token.split(".")
     ciphertext = list(parts[3])
     ciphertext[-1] = "A" if ciphertext[-1] != "A" else "B"
@@ -161,9 +149,7 @@ def test_a_tampered_token_is_rejected(
 def test_a_token_signed_with_another_key_is_rejected(
     client: TestClient, user_headers: dict, booking: dict, link_keys, monkeypatch
 ) -> None:
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
     monkeypatch.setenv("TICKET_LINK_KEY", _key(9))
     from app.core.config import get_settings
 
@@ -176,9 +162,7 @@ def test_a_token_signed_with_another_key_is_rejected(
 
 
 def test_an_expired_link_is_rejected(client: TestClient, booking: dict, link_keys, db_session) -> None:
-    token = ticket_link_service.issue(
-        db_session, booking_id=booking["id"], ttl_minutes=-1
-    ).token
+    token = ticket_link_service.issue(db_session, booking_id=booking["id"], ttl_minutes=-1).token
 
     response = client.get(f"/api/tickets/{token}")
 
@@ -189,9 +173,7 @@ def test_an_expired_link_is_rejected(client: TestClient, booking: dict, link_key
 def test_a_link_can_only_be_used_once(
     client: TestClient, user_headers: dict, booking: dict, link_keys
 ) -> None:
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
 
     assert client.post(f"/api/tickets/{token}/admit").status_code == 200
     second = client.post(f"/api/tickets/{token}/admit")
@@ -223,9 +205,7 @@ def test_a_link_for_a_cancelled_booking_is_rejected(
 def test_a_link_issued_under_the_previous_key_still_resolves(
     client: TestClient, user_headers: dict, booking: dict, link_keys, monkeypatch
 ) -> None:
-    token = client.post(
-        f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers
-    ).json()["token"]
+    token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
 
     # Rotate: a new key signs from now on, the old key stays trusted until its links expire.
     monkeypatch.setenv("TICKET_LINK_KEY", _key(11))

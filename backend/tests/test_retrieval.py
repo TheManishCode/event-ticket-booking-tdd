@@ -40,8 +40,13 @@ def test_the_embedder_is_deterministic_and_normalised() -> None:
 
 
 def test_similar_text_scores_higher_than_unrelated_text() -> None:
-    near = embedder.cosine(embedder.embed("cancel booking event start"), embedder.embed("cancel a booking before the event starts"))
-    far = embedder.cosine(embedder.embed("cancel booking event start"), embedder.embed("wheelchair access ramp entrance"))
+    near = embedder.cosine(
+        embedder.embed("cancel booking event start"),
+        embedder.embed("cancel a booking before the event starts"),
+    )
+    far = embedder.cosine(
+        embedder.embed("cancel booking event start"), embedder.embed("wheelchair access ramp entrance")
+    )
 
     assert near > far
 
