@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     # Public endpoints do work per call, so they are metered per caller address.
     # One order is a real order: the dialog and the API agree on this number.
     max_tickets_per_booking: int = 20
+    # One account cannot corner an event by ordering twenty seats a hundred
+    # times: the cap is per account per event, across orders and live holds.
+    max_tickets_per_account_per_event: int = 20
+    # The booking write path is metered per caller too, so a script cannot spin
+    # the seat counter or the idempotency table.
+    booking_rate_limit_requests: int = 30
+    booking_rate_limit_window_seconds: int = 60
     public_rate_limit_requests: int = 30
     public_rate_limit_window_seconds: int = 60
     # Addresses whose X-Forwarded-For header is believed: a proxy on the compose

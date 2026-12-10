@@ -80,6 +80,14 @@ public_limiter = SlidingWindowLimiter(
 )
 
 
+# Booking, cancelling and holding write rows, so they are metered per caller as
+# well as per account: a script cannot spin the seat counter.
+booking_limiter = SlidingWindowLimiter(
+    window=lambda: float(get_settings().booking_rate_limit_window_seconds),
+    limit=lambda: get_settings().booking_rate_limit_requests,
+)
+
+
 def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
     for chunk in get_settings().trusted_proxies.split(","):
@@ -146,3 +154,17 @@ def public_rate_limit(request: Request) -> None:
             headers={"Retry-After": str(wait)},
         )
     public_limiter.record_failure(key)
+
+
+def booking_rate_limit(request: Request) -> None:
+    """Meter the ticket write endpoints per caller address and per path."""
+    key = f"{request.url.path}:{caller_address(request)}"
+    wait = booking_limiter.retry_after(key)
+    if wait:
+        raise AppError(
+            "rate_limited",
+            "Too many booking attempts from this address. Try again shortly.",
+            429,
+            headers={"Retry-After": str(wait)},
+        )
+    booking_limiter.record_failure(key)

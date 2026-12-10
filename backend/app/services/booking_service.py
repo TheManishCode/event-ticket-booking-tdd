@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
 from app.repositories import booking_repository, event_repository
-from app.services import hold_service
+from app.services import hold_service, ticket_limits
 
 
 def _now() -> datetime:
@@ -41,6 +41,10 @@ def book(
     event = event_repository.get(session, event_id)
     if event is None:
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+
+    ticket_limits.refuse_over_account_cap(
+        session, user_id=user_id, event_id=event_id, tickets=tickets
+    )
 
     remaining = event_repository.decrement_seats(session, event_id, tickets)
     if remaining is None:

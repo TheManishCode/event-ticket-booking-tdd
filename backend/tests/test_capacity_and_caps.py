@@ -8,9 +8,12 @@ capacity. The 240-seat seeded event read 247 after a few visits.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from starlette.requests import Request
 
+from app.core import rate_limit
 from app.core.security import hash_password
 from app.models.hold import Hold
 from app.models.user import ROLE_ADMIN, User
@@ -121,3 +124,84 @@ def test_an_administrator_adding_seats_is_the_one_way_capacity_grows(
 
     assert added.status_code == 200
     assert (added.json()["seats_total"], added.json()["seats_available"]) == (8, 8)
+
+
+def test_one_account_cannot_book_past_the_per_event_ceiling(client: TestClient, db_session: Session) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin, seats=100)
+    buyer = user_headers(client)
+
+    assert (
+        client.post(f"/api/events/{event['id']}/book", json={"tickets": 20}, headers=buyer).status_code == 201
+    )
+    refused = client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "ACCOUNT_TICKET_LIMIT"
+    assert "up to 20 seats" in refused.json()["error"]["message"]
+    # A different account is unaffected: the ceiling is per account, not per event.
+    other = user_headers(client, "someone-else@example.com")
+    assert (
+        client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=other).status_code == 201
+    )
+
+
+def test_the_ceiling_counts_live_tickets_only(client: TestClient, db_session: Session) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin, seats=100)
+    buyer = user_headers(client)
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 20}, headers=buyer).json()
+
+    client.post(f"/api/bookings/{booking['id']}/cancel", headers=buyer)
+
+    assert (
+        client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer).status_code == 201
+    )
+
+
+def test_a_hold_counts_towards_the_ceiling(client: TestClient, db_session: Session) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin, seats=100)
+    buyer = user_headers(client)
+
+    assert (
+        client.post(f"/api/events/{event['id']}/hold", json={"tickets": 20}, headers=buyer).status_code == 201
+    )
+    refused = client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "ACCOUNT_TICKET_LIMIT"
+
+
+def test_the_booking_endpoint_is_metered_per_caller(client: TestClient, db_session: Session) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin, seats=1)
+    buyer = user_headers(client)
+    limit = rate_limit.booking_limiter._limit()
+
+    for _ in range(limit):
+        client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer)
+    refused = client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer)
+
+    assert refused.status_code == 429
+    assert int(refused.headers["Retry-After"]) >= 1
+
+
+def test_one_caller_spending_the_booking_budget_does_not_spend_another_s(
+    monkeypatch,
+) -> None:
+    """A limiter keyed on the address, proved at the key rather than in prose."""
+    monkeypatch.setattr(rate_limit.booking_limiter, "_clock", lambda: 0.0)
+    rate_limit.booking_limiter.reset()
+    limit = rate_limit.booking_limiter._limit()
+
+    def request_from(host: str) -> Request:
+        return Request({"type": "http", "client": (host, 1234), "headers": [], "path": "/api/events/x/book"})
+
+    for _ in range(limit):
+        rate_limit.booking_rate_limit(request_from("203.0.113.9"))
+    with pytest.raises(Exception) as refused:
+        rate_limit.booking_rate_limit(request_from("203.0.113.9"))
+    assert getattr(refused.value, "status_code", None) == 429
+
+    # The next address still has its own full budget.
+    rate_limit.booking_rate_limit(request_from("203.0.113.10"))

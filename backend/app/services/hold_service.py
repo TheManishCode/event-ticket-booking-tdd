@@ -24,6 +24,7 @@ from app.models.hold import (
     Hold,
 )
 from app.repositories import event_repository
+from app.services import ticket_limits
 
 
 def _ttl() -> timedelta:
@@ -85,6 +86,10 @@ def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets
         raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
     if _as_utc(event.starts_at) <= _now():
         raise AppError("EVENT_PAST", "That event has already started.", 409)
+
+    ticket_limits.refuse_over_account_cap(
+        session, user_id=user_id, event_id=event_id, tickets=tickets
+    )
 
     remaining = event_repository.decrement_seats(session, event_id, tickets)
     if remaining is None:

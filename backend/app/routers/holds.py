@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.rate_limit import booking_rate_limit
 from app.core.security import get_current_user
 from app.models.user import User
 from app.schemas.booking import BookingResponse
@@ -21,6 +22,7 @@ def create_hold(
     payload: HoldRequest,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
+    _: None = Depends(booking_rate_limit),
 ) -> HoldResponse:
     hold = hold_service.create(session, user_id=user.id, event_id=event_id, tickets=payload.tickets)
     return HoldResponse.model_validate(hold)
@@ -40,6 +42,7 @@ def confirm_hold(
     hold_id: uuid.UUID,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
+    _: None = Depends(booking_rate_limit),
 ) -> BookingResponse:
     """Turn the hold into a booking. The response is the booking, like POST /book."""
     _, booking = hold_service.confirm(session, user_id=user.id, hold_id=hold_id)
@@ -51,5 +54,6 @@ def release_hold(
     hold_id: uuid.UUID,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
+    _: None = Depends(booking_rate_limit),
 ) -> HoldResponse:
     return HoldResponse.model_validate(hold_service.release(session, user_id=user.id, hold_id=hold_id))

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.rate_limit import booking_rate_limit
 from app.core.security import get_current_user
 from app.models.booking import Booking
 from app.models.user import User
@@ -22,6 +23,7 @@ def book(
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
+    _: None = Depends(booking_rate_limit),
 ) -> Booking:
     return booking_service.book(
         session,
