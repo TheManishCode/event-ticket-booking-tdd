@@ -20,7 +20,7 @@ describe('BookingDialog', () => {
   it('puts the keyboard on the ticket field when it opens', () => {
     render(<BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />)
 
-    expect(screen.getByLabelText(/tickets/i)).toHaveFocus()
+    expect(screen.getByRole('spinbutton', { name: /tickets/i })).toHaveFocus()
   })
 
   it('closes on Escape so a keyboard user is not trapped', async () => {

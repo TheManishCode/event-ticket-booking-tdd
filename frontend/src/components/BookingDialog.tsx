@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Event } from '../api/types'
 import { clampTickets, formatMoney } from '../lib/rules'
 
@@ -12,7 +12,26 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
   const [tickets, setTickets] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const ticketsInput = useRef<HTMLInputElement>(null)
   const maxTickets = Math.min(event.seats_available, 20)
+
+  // A dialog opened from the keyboard should receive the keyboard, and Escape is
+  // the expected way out without hunting for the Cancel button.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null
+    ticketsInput.current?.focus()
+    function onKeyDown(keyEvent: KeyboardEvent) {
+      if (keyEvent.key === 'Escape') {
+        keyEvent.stopPropagation()
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      previouslyFocused?.focus?.()
+    }
+  }, [onClose])
 
   async function confirm() {
     setBusy(true)
@@ -44,6 +63,7 @@ export function BookingDialog({ event, onClose, onConfirm }: Props) {
         </label>
         <input
           id="tickets"
+          ref={ticketsInput}
           type="number"
           min={1}
           max={maxTickets}
