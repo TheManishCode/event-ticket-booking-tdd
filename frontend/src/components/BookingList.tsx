@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import type { Booking, Event } from '../api/types'
 import { canCancel, formatDateTime, formatMoney } from '../lib/rules'
+import { ConfirmDialog } from './ConfirmDialog'
 
 interface Props {
   bookings: Booking[]
@@ -20,6 +21,7 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
   const [linkFor, setLinkFor] = useState<string | null>(null)
   const [linkError, setLinkError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<Booking | null>(null)
 
   if (bookings.length === 0) {
     return (
@@ -108,7 +110,7 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
                   {verdict.allowed ? (
                     <button
                       type="button"
-                      onClick={() => onCancel(booking)}
+                      onClick={() => setConfirming(booking)}
                       className="rounded-lg border border-danger px-3 py-2 text-sm text-danger"
                     >
                       Cancel booking
@@ -124,6 +126,20 @@ export function BookingList({ bookings, eventsById, onCancel, now, emptyMessage 
           )
         })}
       </ul>
+      {confirming && (
+        <ConfirmDialog
+          title="Cancel this booking?"
+          description={`${confirming.tickets} seat${confirming.tickets === 1 ? '' : 's'} go back to the event and cannot be rebooked at this price.`}
+          confirmLabel="Cancel the booking"
+          cancelLabel="Keep booking"
+          onConfirm={() => {
+            const booking = confirming
+            setConfirming(null)
+            void onCancel(booking)
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
     </div>
   )
 }

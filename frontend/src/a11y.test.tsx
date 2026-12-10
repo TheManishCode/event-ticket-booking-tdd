@@ -9,6 +9,7 @@ import { render } from '@testing-library/react'
 import { axe } from 'vitest-axe'
 import { expect, describe, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { Events } from './pages/Events'
 import { EventCard } from './components/EventCard'
 import { BookingDialog } from './components/BookingDialog'
@@ -80,6 +81,22 @@ describe('accessibility', () => {
       <MemoryRouter>
         <BookingDialog event={event} onClose={vi.fn()} onConfirm={vi.fn()} />
       </MemoryRouter>,
+    )
+
+    expect(await axe(container)).toHaveNoViolations()
+  })
+}
+
+  it('the confirm dialog has no violations', async () => {
+    const { container } = render(
+      <ConfirmDialog
+        title="Cancel this booking?"
+        description="2 seats go back to the event."
+        confirmLabel="Cancel the booking"
+        cancelLabel="Keep booking"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
     )
 
     expect(await axe(container)).toHaveNoViolations()

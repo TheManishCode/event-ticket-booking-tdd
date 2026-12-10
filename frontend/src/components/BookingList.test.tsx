@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Booking, Event } from '../api/types'
 import { BookingList } from './BookingList'
@@ -54,5 +55,46 @@ describe('BookingList', () => {
 
     expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument()
     expect(screen.getByTestId('cancel-reason')).toHaveTextContent('Already cancelled.')
+  })
+})
+
+describe('cancelling asks first', () => {
+  it('does not cancel until the confirmation is accepted', async () => {
+    const onCancel = vi.fn()
+    render(
+      <BookingList
+        bookings={[booking]}
+        eventsById={new Map([['e1', event]])}
+        onCancel={onCancel}
+        now={now}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel booking' }))
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: /cancel this booking/i })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Keep booking' }))
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('cancels once the confirmation is accepted, and says what it returns', async () => {
+    const onCancel = vi.fn()
+    render(
+      <BookingList
+        bookings={[booking]}
+        eventsById={new Map([['e1', event]])}
+        onCancel={onCancel}
+        now={now}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel booking' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('2 seats go back')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel the booking' }))
+
+    expect(onCancel).toHaveBeenCalledWith(booking)
   })
 })
