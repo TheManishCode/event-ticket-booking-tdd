@@ -248,3 +248,16 @@ def test_the_same_idempotency_key_does_not_book_twice(
     assert second.status_code in (200, 201)
     assert second.json()["id"] == first.json()["id"]
     assert client.get(f"/api/events/{event['id']}").json()["seats_available"] == 8
+
+
+def test_the_event_list_shows_the_seats_a_booking_took(
+    client: TestClient, user_headers: dict, event: dict
+) -> None:
+    client.post(f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers)
+
+    listed = next(e for e in client.get("/api/events").json() if e["id"] == event["id"])
+    detail = client.get(f"/api/events/{event['id']}").json()
+
+    # A list that still says 10 after a booking of 2 is the defect this pins.
+    assert listed["seats_available"] == 8
+    assert detail["seats_available"] == 8

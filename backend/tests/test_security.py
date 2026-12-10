@@ -335,3 +335,17 @@ def test_the_container_seeds_the_demo_accounts_it_documents() -> None:
     dockerfile = _read("backend/Dockerfile")
 
     assert "scripts.seed" in dockerfile
+
+
+def test_api_responses_tell_the_browser_not_to_cache_them(client: TestClient) -> None:
+    """A cached list is a stale seat count.
+
+    The list and the detail are separate URLs, so a browser that heuristically
+    caches the list serves the seat count from before the booking while the
+    detail, never fetched before, is correct. Every API response is dynamic.
+    """
+    listed = client.get("/api/events")
+    detail = client.get("/api/events/00000000-0000-0000-0000-000000000000")
+
+    assert listed.headers["Cache-Control"] == "no-store"
+    assert detail.headers["Cache-Control"] == "no-store"

@@ -32,7 +32,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         if not request.url.path.startswith(INTERACTIVE_DOCS_PATHS):
             response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-        if request.url.path.startswith("/api/auth"):
+        # Every API response is dynamic, and a cached list is a stale seat
+        # count: the list and the detail are different URLs, so a browser that
+        # heuristically caches one shows two different numbers after a booking.
+        if request.url.path.startswith("/api"):
             response.headers.setdefault("Cache-Control", "no-store")
         if _is_https(request):
             response.headers.setdefault(
