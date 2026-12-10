@@ -165,7 +165,7 @@ def test_search_filters_by_date_range(client: TestClient, admin_headers: dict) -
         headers=admin_headers,
     )
 
-    response = client.get("/api/events/search?date_from=2031-01-01T00:00:00+00:00")
+    response = client.get("/api/events/search", params={"date_from": "2031-01-01T00:00:00Z"})
 
     assert [event["event_code"] for event in response.json()] == ["KATA-003"]
 
