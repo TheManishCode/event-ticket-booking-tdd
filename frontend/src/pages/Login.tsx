@@ -32,11 +32,11 @@ export function Login() {
       <label className="mt-3 block text-sm font-medium" htmlFor="password">Password</label>
       <input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
       {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
-      <button type="submit" disabled={busy} className="mt-5 w-full rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:bg-slate-300">
+      <button type="submit" disabled={busy} className="mt-5 w-full rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:bg-line-strong disabled:text-white">
         {busy ? 'Signing in…' : 'Sign in'}
       </button>
       <p className="mt-4 text-sm text-slate-600">
-        New here? <Link className="text-brand-600 underline" to="/register">Create an account</Link>
+        New here? <Link className="text-accent underline" to="/register">Create an account</Link>
       </p>
     </form>
   )

@@ -28,9 +28,9 @@ export function Register() {
       <label className="mt-3 block text-sm font-medium" htmlFor="password">Password (15+ characters)</label>
       <input id="password" type="password" required minLength={15} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
       {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
-      <button type="submit" className="mt-5 w-full rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">Create account</button>
+      <button type="submit" className="mt-5 w-full rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white">Create account</button>
       <p className="mt-4 text-sm text-slate-600">
-        Already registered? <Link className="text-brand-600 underline" to="/login">Sign in</Link>
+        Already registered? <Link className="text-accent underline" to="/login">Sign in</Link>
       </p>
     </form>
   )

@@ -159,7 +159,7 @@ export function Admin() {
           />
         </label>
         <div className="flex gap-2 sm:col-span-2">
-          <button type="submit" className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white">
+          <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white">
             {editingId ? 'Save changes' : 'Create event'}
           </button>
           {editingId && (
