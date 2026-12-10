@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Event } from '../api/types'
 import { AskPanel } from '../components/AskPanel'
@@ -15,8 +16,6 @@ interface Filters {
   maxPrice: string
 }
 
-const EMPTY: Filters = { category: '', venue: '', dateFrom: '', maxPrice: '' }
-
 /**
  * One input is the focal point: the search box. Everything else is a filter that
  * stays collapsed until someone wants it, and the result count is always visible
@@ -25,15 +24,36 @@ const EMPTY: Filters = { category: '', venue: '', dateFrom: '', maxPrice: '' }
 export function Events() {
   const { user } = useAuth()
   const [events, setEvents] = useState<Event[]>([])
-  const [query, setQuery] = useState('')
-  const [settledQuery, setSettledQuery] = useState('')
-  const [filters, setFilters] = useState<Filters>(EMPTY)
+  // The URL is the state: a filtered view is shareable, survives a reload, and
+  // the back button walks back through the searches a person actually made.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const query = searchParams.get('q') ?? ''
+  const filters: Filters = {
+    category: searchParams.get('category') ?? '',
+    venue: searchParams.get('venue') ?? '',
+    dateFrom: searchParams.get('dateFrom') ?? '',
+    maxPrice: searchParams.get('maxPrice') ?? '',
+  }
+  const [settledQuery, setSettledQuery] = useState(query)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [selected, setSelected] = useState<Event | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  function write(next: { q?: string; filters?: Partial<Filters> }) {
+    const params = new URLSearchParams(searchParams)
+    if (next.q !== undefined) {
+      if (next.q) params.set('q', next.q)
+      else params.delete('q')
+    }
+    for (const [key, value] of Object.entries(next.filters ?? {})) {
+      if (value) params.set(key, value)
+      else params.delete(key)
+    }
+    setSearchParams(params, { replace: true })
+  }
 
   // One request per pause in typing, not one per keystroke.
   useEffect(() => {
@@ -76,8 +96,7 @@ export function Events() {
   }
 
   function clearAll() {
-    setQuery('')
-    setFilters(EMPTY)
+    setSearchParams(new URLSearchParams(), { replace: true })
   }
 
   const showEmpty = !loading && !error && events.length === 0
@@ -109,14 +128,14 @@ export function Events() {
               id="event-search"
               type="search"
               value={query}
-              onChange={(changeEvent) => setQuery(changeEvent.target.value)}
+              onChange={(changeEvent) => write({ q: changeEvent.target.value })}
               placeholder="Search events, venues or categories"
               className="w-full bg-transparent text-base outline-none placeholder:text-muted"
             />
             {query && (
               <button
                 type="button"
-                onClick={() => setQuery('')}
+                onClick={() => write({ q: '' })}
                 className="rounded px-2 text-sm text-muted hover:text-ink"
               >
                 Clear
@@ -146,7 +165,7 @@ export function Events() {
               <span className="text-muted">Category</span>
               <select
                 value={filters.category}
-                onChange={(changeEvent) => setFilters({ ...filters, category: changeEvent.target.value })}
+                onChange={(changeEvent) => write({ filters: { category: changeEvent.target.value } })}
                 className="mt-1 w-full rounded-lg border border-line px-3 py-2"
               >
                 <option value="">Any</option>
@@ -161,7 +180,7 @@ export function Events() {
               <span className="text-muted">Venue</span>
               <input
                 value={filters.venue}
-                onChange={(changeEvent) => setFilters({ ...filters, venue: changeEvent.target.value })}
+                onChange={(changeEvent) => write({ filters: { venue: changeEvent.target.value } })}
                 placeholder="Anywhere"
                 className="mt-1 w-full rounded-lg border border-line px-3 py-2"
               />
@@ -171,7 +190,7 @@ export function Events() {
               <input
                 type="date"
                 value={filters.dateFrom}
-                onChange={(changeEvent) => setFilters({ ...filters, dateFrom: changeEvent.target.value })}
+                onChange={(changeEvent) => write({ filters: { dateFrom: changeEvent.target.value } })}
                 className="mt-1 w-full rounded-lg border border-line px-3 py-2"
               />
             </label>
@@ -181,7 +200,7 @@ export function Events() {
                 type="number"
                 min={0}
                 value={filters.maxPrice}
-                onChange={(changeEvent) => setFilters({ ...filters, maxPrice: changeEvent.target.value })}
+                onChange={(changeEvent) => write({ filters: { maxPrice: changeEvent.target.value } })}
                 placeholder="Any"
                 className="mt-1 w-full rounded-lg border border-line px-3 py-2"
               />
@@ -195,7 +214,7 @@ export function Events() {
               <li key={key}>
                 <button
                   type="button"
-                  onClick={() => setFilters({ ...filters, [key]: '' })}
+                  onClick={() => write({ filters: { [key]: '' } })}
                   className="rounded-full bg-accent-soft px-3 py-1 text-xs text-accent"
                 >
                   {key === 'dateFrom' ? 'from' : key === 'maxPrice' ? 'under' : key}: {value} ×
