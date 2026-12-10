@@ -45,8 +45,8 @@ jobs:
         # when a fixed release exists.
         run: >-
           pip-audit -r requirements.txt
-          --ignore-vuln CVE-2026-114605
-          --ignore-vuln CVE-2026-128089
+          --ignore-vuln GHSA-45c3-73f7-pv4m
+          --ignore-vuln GHSA-vvf4-9x63-8xvv
       - name: Migrate the test database
         run: alembic upgrade head
         env:
