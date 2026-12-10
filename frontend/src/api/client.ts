@@ -139,6 +139,19 @@ export const api = {
     }),
   deleteEvent: (eventId: string) =>
     request<void>(`/api/events/${eventId}`, { method: 'DELETE' }),
+  // Administrator views. Managing someone else's booking is not the same power as
+  // making one, so there is deliberately no "book for a customer" call here.
+  adminEventBookings: (eventId: string) =>
+    request<import('./types').AdminBooking[]>(`/api/admin/events/${eventId}/bookings`),
+  adminCancelBooking: (bookingId: string, reason: string) =>
+    request<import('./types').Booking>(`/api/admin/bookings/${bookingId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  reconcileEvent: (eventId: string) =>
+    request<import('./types').ReconcileResult>(`/api/admin/events/${eventId}/reconcile`, {
+      method: 'POST',
+    }),
   ask: (question: string) =>
     request<import('./types').AskAnswer>('/api/ask', {
       method: 'POST',

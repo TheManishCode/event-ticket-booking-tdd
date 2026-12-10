@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { EventBookings } from '../components/EventBookings'
 import type { Event } from '../api/types'
 
 const emptyForm = {
@@ -40,6 +41,9 @@ export function Admin() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // One event's bookings open at a time: the panel is for answering a support
+  // question, not for browsing.
+  const [bookingsFor, setBookingsFor] = useState<string | null>(null)
 
   async function load() {
     setEvents(await api.searchEvents({ only_upcoming: 'false' }))
@@ -180,10 +184,22 @@ export function Admin() {
               </p>
             </div>
             <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setBookingsFor(bookingsFor === event.id ? null : event.id)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {bookingsFor === event.id ? 'Hide bookings' : 'Bookings'}
+              </button>
               <button type="button" onClick={() => startEditing(event)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Edit</button>
               <button type="button" onClick={() => addSeats(event.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Add 25 seats</button>
               <button type="button" onClick={() => remove(event.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">Delete</button>
             </div>
+            {bookingsFor === event.id && (
+              <div className="w-full">
+                <EventBookings event={event} onClose={() => setBookingsFor(null)} />
+              </div>
+            )}
           </li>
         ))}
       </ul>

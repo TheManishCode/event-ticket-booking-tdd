@@ -186,3 +186,57 @@ def cancel_as_admin(session: Session, *, actor: User, booking_id: uuid.UUID, rea
 
 def list_for_user(session: Session, user_id: uuid.UUID) -> list[Booking]:
     return booking_repository.list_for_user(session, user_id)
+
+
+def list_for_event(session: Session, event_id: uuid.UUID) -> list[dict[str, object]]:
+    """Every booking for one event, with what happened to it and when.
+
+    The question a support conversation starts with is what happened to this
+    booking, so this answers it in one row: its status, when it was made, when it
+    was cancelled and by whom, and whether its ticket was ever admitted.
+    """
+    from sqlalchemy import func, select
+
+    from app.models.change_log import ChangeLog
+    from app.models.ticket_link import TicketLink
+    from app.models.user import User as UserModel
+
+    rows = session.execute(
+        select(Booking, UserModel.email)
+        .join(UserModel, UserModel.id == Booking.user_id)
+        .where(Booking.event_id == event_id)
+        .order_by(Booking.booked_at)
+    ).all()
+    if not rows:
+        return []
+
+    ids = [booking.id for booking, _ in rows]
+    cancelled_by = {
+        entry.target_id: entry.actor_email
+        for entry in session.scalars(
+            select(ChangeLog).where(
+                ChangeLog.action == "booking_cancelled_by_admin", ChangeLog.target_id.in_(ids)
+            )
+        )
+    }
+    admitted = dict(
+        session.execute(
+            select(TicketLink.booking_id, func.max(TicketLink.used_at))
+            .where(TicketLink.booking_id.in_(ids))
+            .group_by(TicketLink.booking_id)
+        ).all()
+    )
+    return [
+        {
+            "id": booking.id,
+            "user_email": email,
+            "tickets": booking.tickets,
+            "total_price": booking.total_price,
+            "status": booking.status,
+            "booked_at": booking.booked_at,
+            "cancelled_at": booking.cancelled_at,
+            "cancelled_by": cancelled_by.get(booking.id),
+            "admitted_at": admitted.get(booking.id),
+        }
+        for booking, email in rows
+    ]

@@ -39,7 +39,7 @@ All checks passed!
 | `test_spa_serving.py` | 7 | one origin: the app is served at the root and on client-side routes, assets keep their content type, an API route still wins, an unknown API path answers JSON, a traversal is refused, and no build means no page |
 | `test_reconciliation.py` | 4 | a stored seat count that no longer matches its holds and bookings is reported with its numbers, the check corrects nothing, and the app runs it at startup |
 | `test_dockerfile.py` | 3 | every COPY source exists in the build context, the image builds the SPA itself, and compose builds that Dockerfile from the repository root |
-| `test_admin_actions.py` | 8 | a customer cannot cancel after the start, an administrator can and the seat returns, the action names the administrator and records whether the event had started, a customer calling the admin endpoint is refused, a second cancel returns the seats once, a broken count is repaired and logged, a consistent event needs no repair, and a repair refuses when the rows contradict each other |
+| `test_admin_actions.py` | 12 | a customer cannot cancel after the start, an administrator can and the seat returns, the action names the administrator and records whether the event had started, a customer calling the admin endpoint is refused, a second cancel returns the seats once, a broken count is repaired and logged, a consistent event needs no repair, a repair refuses when the rows contradict each other with a message that says which direction and by how much, the booking list answers what happened to each booking, a customer cancel is not attributed to an administrator, and the list is admin-only |
 | `test_seed.py` | 1 | every demo account in this README can register and sign in through the API |
 
 ## Frontend

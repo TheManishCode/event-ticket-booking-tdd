@@ -14,6 +14,7 @@ from app.core.db import get_session
 from app.core.security import require_admin
 from app.models.booking import Booking
 from app.models.user import User
+from app.schemas.admin import AdminBookingResponse
 from app.schemas.booking import BookingResponse
 from app.services import booking_service, reconciliation
 
@@ -30,6 +31,16 @@ class ReconcileResponse(BaseModel):
     changed: bool
     available: int
     before: int
+
+
+@router.get("/events/{event_id}/bookings", response_model=list[AdminBookingResponse])
+def list_event_bookings(
+    event_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    admin: User = Depends(require_admin),
+) -> list[AdminBookingResponse]:
+    """Every booking for one event, with what happened to it and when."""
+    return [AdminBookingResponse(**row) for row in booking_service.list_for_event(session, event_id)]
 
 
 @router.post("/bookings/{booking_id}/cancel", response_model=BookingResponse)

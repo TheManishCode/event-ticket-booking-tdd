@@ -76,3 +76,22 @@ export interface TicketView {
   status: string
   admitted: boolean
 }
+
+export interface AdminBooking {
+  id: string
+  user_email: string
+  tickets: number
+  total_price: string | number
+  status: 'confirmed' | 'cancelled'
+  booked_at: string
+  cancelled_at: string | null
+  /** Set only when an administrator cancelled it; a customer's own cancel needs no name. */
+  cancelled_by: string | null
+  admitted_at: string | null
+}
+
+export interface ReconcileResult {
+  changed: boolean
+  available: number
+  before: number
+}

@@ -109,10 +109,15 @@ def repair_availability(session: Session, *, event_id: uuid.UUID, actor: User) -
             booked,
             event.seats_total,
         )
+        # Say which direction and by how much, in words someone can investigate:
+        # the structured numbers are for machines, the sentence is for the admin.
+        over = held + booked - event.seats_total
         raise AppError(
             "SEATS_DISAGREE",
-            "This event's bookings and holds do not agree with its seat count, so nothing was changed. "
-            "An administrator needs to look at the bookings for this event before it can be repaired.",
+            f"The bookings and holds for this event account for {over} more "
+            f"{'seat' if over == 1 else 'seats'} than the event says it has "
+            f"({event.seats_total}). Nothing was changed. An administrator needs to look at "
+            "the bookings for this event before it can be repaired.",
             409,
             {"stored": event.seats_available, "expected": expected, "held": held, "booked": booked},
         )

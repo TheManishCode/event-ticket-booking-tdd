@@ -23,6 +23,21 @@ from tests.invariants import assert_seats_add_up
 PASSWORD = "correct horse battery"
 
 
+@pytest.fixture
+def link_keys(monkeypatch) -> str:
+    """Minting a ticket link needs a key, so the admit path can be exercised here."""
+    import base64
+
+    from app.core.config import get_settings
+
+    key = base64.urlsafe_b64encode(bytes([11]) * 32).decode().rstrip("=")
+    monkeypatch.setenv("TICKET_LINK_KEY", key)
+    monkeypatch.delenv("TICKET_LINK_KEY_PREVIOUS", raising=False)
+    get_settings.cache_clear()
+    yield key
+    get_settings.cache_clear()
+
+
 def admin_user(db_session: Session) -> User:
     user = User(
         email="actions-admin@example.com",
@@ -236,9 +251,100 @@ def test_a_repair_refuses_when_the_rows_themselves_disagree(
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "SEATS_DISAGREE"
     message = refused.json()["error"]["message"]
-    assert "nothing was changed" in message
+    assert "Nothing was changed." in message
     assert "administrator needs to look" in message
     assert refused.json()["error"]["details"]["expected"] == -3
     assert any(r.getMessage().startswith("seats_repair_refused") for r in caplog.records)
     db_session.expire_all()
     assert db_session.get(Event, uuid.UUID(event["id"])).seats_available == 2
+
+
+def test_the_booking_list_answers_what_happened_to_a_booking(
+    client: TestClient, db_session: Session, link_keys
+) -> None:
+    """One row per booking: status, when, who cancelled it, and whether it was admitted."""
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin)
+    buyer = buyer_headers(client)
+    kept = book(client, buyer, event, tickets=1)
+    cancelled = book(client, buyer, event, tickets=2)
+    client.post(
+        f"/api/admin/bookings/{cancelled['id']}/cancel",
+        json={"reason": "customer rang the box office"},
+        headers=admin,
+    )
+    minted = client.post(f"/api/bookings/{kept['id']}/ticket-link", headers=buyer)
+    assert minted.status_code == 201, minted.text
+    token = minted.json()["token"]
+    assert client.post(f"/api/tickets/{token}/admit").status_code == 200
+
+    listed = client.get(f"/api/admin/events/{event['id']}/bookings", headers=admin)
+
+    assert listed.status_code == 200, listed.text
+    rows = {row["id"]: row for row in listed.json()}
+    assert set(rows) == {kept["id"], cancelled["id"]}
+
+    admitted_row = rows[kept["id"]]
+    assert admitted_row["status"] == "confirmed"
+    assert admitted_row["user_email"] == "actions-buyer@example.com"
+    assert admitted_row["admitted_at"] is not None
+    assert admitted_row["cancelled_at"] is None
+
+    cancelled_row = rows[cancelled["id"]]
+    assert cancelled_row["status"] == "cancelled"
+    assert cancelled_row["cancelled_at"] is not None
+    assert cancelled_row["cancelled_by"] == "actions-admin@example.com"
+    assert cancelled_row["admitted_at"] is None
+
+
+def test_a_customer_cancel_is_not_attributed_to_an_administrator(
+    client: TestClient, db_session: Session
+) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin)
+    buyer = buyer_headers(client)
+    booking = book(client, buyer, event, tickets=1)
+    client.post(f"/api/bookings/{booking['id']}/cancel", headers=buyer)
+
+    listed = client.get(f"/api/admin/events/{event['id']}/bookings", headers=admin)
+
+    row = listed.json()[0]
+    assert row["status"] == "cancelled"
+    assert row["cancelled_at"] is not None
+    assert row["cancelled_by"] is None
+
+
+def test_the_booking_list_is_admin_only(client: TestClient, db_session: Session) -> None:
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin)
+    buyer = buyer_headers(client)
+    book(client, buyer, event, tickets=1)
+
+    refused = client.get(f"/api/admin/events/{event['id']}/bookings", headers=buyer)
+
+    assert refused.status_code == 403
+
+
+@pytest.mark.seat_mismatch_expected
+def test_the_refusal_says_which_way_and_by_how_much(client: TestClient, db_session: Session) -> None:
+    """An admin needs a sentence they can act on, not field names."""
+    admin = admin_headers(client, db_session)
+    event = make_event(client, admin)
+    buyer = buyer_headers(client)
+    book(client, buyer, event, tickets=8)
+
+    row = db_session.get(Event, uuid.UUID(event["id"]))
+    row.seats_total = 5
+    db_session.commit()
+
+    refused = client.post(f"/api/admin/events/{event['id']}/reconcile", headers=admin)
+
+    message = refused.json()["error"]["message"]
+    assert "3 more seats than the event says it has (5)" in message
+    assert "Nothing was changed." in message
+    assert refused.json()["error"]["details"] == {
+        "stored": 2,
+        "expected": -3,
+        "held": 0,
+        "booked": 8,
+    }
