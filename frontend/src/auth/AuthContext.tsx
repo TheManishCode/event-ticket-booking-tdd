@@ -1,9 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, setRefreshHandler, setToken } from '../api/client'
-import type { User } from '../api/types'
+import { api, getToken, setRefreshHandler, setToken } from '../api/client'
+import type { AuthResponse, User } from '../api/types'
+import {
+  createRefreshCoordinator,
+  type ChannelLike,
+  type RefreshCoordinator,
+} from './refreshLeader'
 
 interface AuthState {
   user: User | null
+  /** True once a session that existed has ended, so the UI can say why. */
+  sessionEnded: boolean
+  /** True until the first attempt to restore a session has finished. */
+  restoring: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string) => Promise<void>
   signOut: () => void
@@ -14,63 +23,110 @@ const AuthContext = createContext<AuthState | null>(null)
 /** Refresh a little before the access token expires so a session does not drop mid-task. */
 const REFRESH_LEAD_SECONDS = 60
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({
+  children,
+  refreshChannelFactory,
+}: {
+  children: ReactNode
+  /** Injected in tests so a test never depends on a real BroadcastChannel. */
+  refreshChannelFactory?: () => ChannelLike | null
+}) {
   const [user, setUser] = useState<User | null>(null)
-  const refreshToken = useRef<string | null>(null)
+  const [sessionEnded, setSessionEnded] = useState(false)
+  const [restoring, setRestoring] = useState(true)
   const timer = useRef<number | null>(null)
+  const coordinator = useRef<RefreshCoordinator | null>(null)
+  // One refresh at a time per tab: a second caller joins the one in flight rather
+  // than asking again, which is the other half of not tripping the replay rule.
+  const inFlight = useRef<Promise<string | null> | null>(null)
 
-  const applySession = useCallback((session: { access_token: string; refresh_token: string; expires_in: number; user: User }) => {
+  const adopt = useCallback((session: AuthResponse) => {
     setToken(session.access_token)
-    refreshToken.current = session.refresh_token
     setUser(session.user)
+    setSessionEnded(false)
     if (timer.current) window.clearTimeout(timer.current)
     const delay = Math.max(session.expires_in - REFRESH_LEAD_SECONDS, 30) * 1000
     timer.current = window.setTimeout(() => {
-      void refreshSession()
+      void refresh()
     }, delay)
   }, [])
 
-  const refreshSession = useCallback(async (): Promise<string | null> => {
-    const current = refreshToken.current
-    if (!current) return null
-    try {
-      const session = await api.refresh(current)
-      applySession(session)
-      return session.access_token
-    } catch {
-      setToken(null)
-      refreshToken.current = null
-      setUser(null)
+  const endSession = useCallback(() => {
+    setToken(null)
+    setUser(null)
+    setSessionEnded(true)
+    if (timer.current) window.clearTimeout(timer.current)
+  }, [])
+
+  const refresh = useCallback((): Promise<string | null> => {
+    if (inFlight.current) return inFlight.current
+    const run = (async () => {
+      const token = await (coordinator.current?.refresh() ?? Promise.resolve(null))
+      if (token) {
+        // A follower adopts the leader's token; the user is already known to the
+        // page, so only the token needs to change.
+        setToken(token)
+        return token
+      }
+      endSession()
       return null
-    }
-  }, [applySession])
+    })().finally(() => {
+      inFlight.current = null
+    })
+    inFlight.current = run
+    return run
+  }, [endSession])
 
   useEffect(() => {
-    setRefreshHandler(refreshSession)
+    const made = createRefreshCoordinator({
+      performRefresh: async () => {
+        try {
+          const session = await api.refresh()
+          adopt(session)
+          return session.access_token
+        } catch {
+          return null
+        }
+      },
+      currentToken: () => getToken(),
+      channelFactory: refreshChannelFactory,
+    })
+    coordinator.current = made
+    setRefreshHandler(refresh)
+    // A reload has no access token and no user, but the refresh cookie is still
+    // there, so the first thing the app does is try to restore the session.
+    void refresh().finally(() => setRestoring(false))
     return () => {
       setRefreshHandler(null)
+      made.close()
+      coordinator.current = null
       if (timer.current) window.clearTimeout(timer.current)
     }
-  }, [refreshSession])
+  }, [adopt, refresh, refreshChannelFactory])
 
   const value = useMemo<AuthState>(
     () => ({
       user,
+      sessionEnded,
+      restoring,
       async signIn(email, password) {
-        applySession(await api.login(email, password))
+        adopt(await api.login(email, password))
       },
       async signUp(email, password) {
         await api.register(email, password)
-        applySession(await api.login(email, password))
+        adopt(await api.login(email, password))
       },
       signOut() {
         setToken(null)
-        refreshToken.current = null
-        if (timer.current) window.clearTimeout(timer.current)
         setUser(null)
+        setSessionEnded(false)
+        if (timer.current) window.clearTimeout(timer.current)
+        // Best effort: the cookie is cleared by the server, and a failure here must
+        // not leave the page thinking it is still signed in.
+        void api.logout().catch(() => {})
       },
     }),
-    [applySession, user],
+    [adopt, restoring, sessionEnded, user],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

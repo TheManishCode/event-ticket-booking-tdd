@@ -95,11 +95,11 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   me: () => request<{ id: string; email: string; role: 'user' | 'admin' }>('/api/auth/me'),
-  refresh: (refreshToken: string) =>
-    request<import('./types').AuthResponse>('/api/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    }, false),
+  // The refresh token is an HttpOnly cookie, so the page never holds it and the
+  // request carries no body at all.
+  refresh: () =>
+    request<import('./types').AuthResponse>('/api/auth/refresh', { method: 'POST' }, false),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }, false),
   listEvents: () => request<import('./types').Event[]>('/api/events'),
   searchEvents: (params: Record<string, string>) =>
     request<import('./types').Event[]>(`/api/events/search?${new URLSearchParams(params)}`),

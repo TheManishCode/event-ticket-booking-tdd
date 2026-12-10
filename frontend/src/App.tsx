@@ -113,11 +113,22 @@ function Navigation() {
 }
 
 export default function App() {
-  const { user } = useAuth()
+  const { user, sessionEnded } = useAuth()
   return (
     <div className="min-h-screen">
       <Navigation />
       <main className="mx-auto max-w-5xl px-4 py-6 pb-24 sm:py-8 sm:pb-10">
+        {/* A session can end while someone is in the middle of something: the
+            refresh token was revoked elsewhere, or it simply ran out. Say so
+            instead of dropping them on a sign-in page with no explanation. */}
+        {sessionEnded && (
+          <p role="status" className="mb-4 rounded-lg border border-line bg-accent-soft px-3 py-2 text-sm text-ink">
+            Your session ended. Sign in again to carry on where you left off.{' '}
+            <Link to="/login" className="font-medium underline">
+              Sign in
+            </Link>
+          </p>
+        )}
         <Routes>
           <Route path="/" element={<Events />} />
           <Route path="/login" element={<Login />} />
