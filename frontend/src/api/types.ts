@@ -1,0 +1,40 @@
+export type Role = 'user' | 'admin'
+
+export interface User {
+  id: string
+  email: string
+  role: Role
+}
+
+export interface AuthResponse {
+  access_token: string
+  token_type: string
+  user: User
+}
+
+export interface Event {
+  id: string
+  event_code: string
+  name: string
+  venue: string
+  category: string
+  starts_at: string
+  ticket_price: string | number
+  seats_total: number
+  seats_available: number
+}
+
+export interface Booking {
+  id: string
+  event_id: string
+  tickets: number
+  unit_price: string | number
+  total_price: string | number
+  status: 'confirmed' | 'cancelled'
+  booked_at: string
+  cancelled_at: string | null
+}
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: Record<string, unknown> }
+}
