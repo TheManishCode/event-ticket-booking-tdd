@@ -40,6 +40,51 @@ class PasswordResetConfirm(BaseModel):
     password: str = Field(min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH)
 
 
+class MfaSetupResponse(BaseModel):
+    """The secret, and the same secret as a link an authenticator app can read."""
+
+    secret: str
+    otpauth_uri: str
+
+
+class MfaConfirmRequest(BaseModel):
+    """The six digits from the authenticator app."""
+
+    code: str = Field(min_length=6, max_length=6)
+
+
+class MfaRecoveryCodesResponse(BaseModel):
+    """Shown once, at enrolment or when the set is replaced. Never again."""
+
+    recovery_codes: list[str]
+
+
+class MfaDisableRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class MfaRemainingResponse(BaseModel):
+    remaining: int
+
+
+class MfaChallengeRequest(BaseModel):
+    """A code from the app, or one of the recovery codes, spent against a receipt."""
+
+    challenge_token: str = Field(min_length=1, max_length=4096)
+    code: str = Field(min_length=1, max_length=32)
+
+
+class MfaChallengeResponse(BaseModel):
+    """The password was right and a second factor is still owed.
+
+    No access token here: this is a receipt, not a session. It is deliberately
+    shaped like a refusal to a caller that does not go on to finish the sign-in.
+    """
+
+    mfa_required: bool = True
+    challenge_token: str
+
+
 class RefreshRequest(BaseModel):
     """The refresh token normally arrives in the HttpOnly cookie.
 
@@ -55,6 +100,7 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     email: EmailStr
     role: str
+    mfa_enabled: bool = False
 
     model_config = {"from_attributes": True}
 

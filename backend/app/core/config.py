@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # Where the app is reached from, for the links in its mail. A reset link is
     # useless if it points at a host the person cannot open.
     app_base_url: str = "http://localhost:5173"
+    # The name an authenticator app shows beside the code. Change it and existing
+    # enrolments keep working: it is a label, not part of the secret.
+    mfa_issuer: str = "Kata"
     hold_enabled: bool = True
     # How long a checkout hold lives. Ten minutes is long enough to type card
     # details and short enough that an abandoned cart returns the seats.

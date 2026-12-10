@@ -1,5 +1,6 @@
 """Password hashing, JWT issuing and the auth dependencies."""
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -18,6 +19,11 @@ from app.models.user import ROLE_ADMIN, User
 
 TOKEN_TYPE_ACCESS = "access"
 TOKEN_TYPE_REFRESH = "refresh"
+# Issued once a password is known to be right and a second factor is still owed.
+# It is not a session: it can only be spent at the challenge endpoint, and only
+# for a few minutes.
+TOKEN_TYPE_MFA = "mfa_challenge"
+MFA_CHALLENGE_MINUTES = 5
 REQUIRED_CLAIMS = ["exp", "iat", "sub", "type"]
 
 # RFC 9106 second recommended option: Argon2id, t=3, p=4 lanes, m=64 MiB,
@@ -48,7 +54,24 @@ def dummy_password_hash() -> str:
     return _hasher.hash("timing-equalisation-placeholder")
 
 
-def _issue(user: User, token_type: str, minutes: int, session_id: uuid.UUID | None = None) -> str:
+def password_fingerprint(user: User) -> str:
+    """A short digest of the current password hash, to notice a change of password.
+
+    A reset must end everything the old password could reach, including a
+    two-step receipt issued moments before it. Comparing this digest says that
+    exactly, with no reliance on a clock: token times are whole seconds, and two
+    events in the same second would otherwise compare equal.
+    """
+    return hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+def _issue(
+    user: User,
+    token_type: str,
+    minutes: int,
+    session_id: uuid.UUID | None = None,
+    extra: dict | None = None,
+) -> str:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
@@ -60,6 +83,8 @@ def _issue(user: User, token_type: str, minutes: int, session_id: uuid.UUID | No
     }
     if session_id is not None:
         payload["sid"] = str(session_id)
+    if extra:
+        payload.update(extra)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
@@ -69,6 +94,20 @@ def create_access_token(user: User, session_id: uuid.UUID | None = None) -> str:
 
 def create_refresh_token(user: User, session_id: uuid.UUID | None = None) -> str:
     return _issue(user, TOKEN_TYPE_REFRESH, get_settings().refresh_token_minutes, session_id)
+
+
+def create_mfa_challenge_token(user: User) -> str:
+    """The short-lived receipt for a correct password on an account with two-step on.
+
+    It carries a digest of the password it was issued for, so a reset in the
+    meantime makes it worthless even if it has not expired yet.
+    """
+    return _issue(
+        user,
+        TOKEN_TYPE_MFA,
+        MFA_CHALLENGE_MINUTES,
+        extra={"pwd": password_fingerprint(user)},
+    )
 
 
 def decode_token(token: str, *, expected_type: str) -> dict:

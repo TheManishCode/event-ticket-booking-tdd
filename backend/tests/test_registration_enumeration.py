@@ -28,7 +28,7 @@ def test_an_existing_address_answers_exactly_as_a_new_one_does(
     taken = client.post("/api/auth/register", json=EXISTING)
 
     assert fresh.status_code == taken.status_code == 201
-    assert set(fresh.json()) == set(taken.json()) == {"id", "email", "role"}
+    assert set(fresh.json()) == set(taken.json()) == {"id", "email", "role", "mfa_enabled"}
     assert "error" not in taken.json()
 
 

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Uuid, func
+from sqlalchemy import BigInteger, DateTime, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -22,3 +22,16 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # The shared secret behind the authenticator app, base32. It is set when a
+    # setup is started and only means anything once mfa_enabled_at is set, so a
+    # half-finished setup cannot lock anybody out.
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The last thirty-second step a code was accepted for. A code that arrives
+    # twice is a code someone watched go past, so the second arrival is refused.
+    totp_last_counter: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    @property
+    def mfa_enabled(self) -> bool:
+        """Is two-step sign-in on for this account?"""
+        return self.mfa_enabled_at is not None

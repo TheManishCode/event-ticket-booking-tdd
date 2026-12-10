@@ -20,6 +20,7 @@ from app.core.security import (
     TOKEN_TYPE_ACCESS,
     TOKEN_TYPE_REFRESH,
     create_access_token,
+    create_mfa_challenge_token,
     create_refresh_token,
     decode_token,
     get_current_user,
@@ -28,6 +29,13 @@ from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
     LogoutRequest,
+    MfaChallengeRequest,
+    MfaChallengeResponse,
+    MfaConfirmRequest,
+    MfaDisableRequest,
+    MfaRecoveryCodesResponse,
+    MfaRemainingResponse,
+    MfaSetupResponse,
     PasswordResetConfirm,
     PasswordResetRequest,
     RefreshRequest,
@@ -35,7 +43,7 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from app.services import auth_service, password_reset_service, session_service
+from app.services import auth_service, mfa_service, password_reset_service, session_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -134,13 +142,13 @@ def register(
     return UserResponse.model_validate(user)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse | MfaChallengeResponse)
 def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
     session: Session = Depends(get_session),
-) -> TokenResponse:
+) -> TokenResponse | MfaChallengeResponse:
     """Sign in, with a cost for guessing and no lock on the account.
 
     A wrong password for a real account and a wrong password for an unknown one
@@ -168,6 +176,12 @@ def login(
         raise
     account_backoff.clear(account_key)
     address_failures.clear(address_key)
+    if user.mfa_enabled_at is not None:
+        # The password was right, so there is nothing left to hide: the account
+        # has a second factor, and this receipt can only be spent at the
+        # challenge endpoint, for five minutes, with a code.
+        logging.getLogger("app.auth").info("login_mfa_required user_id=%s", user.id)
+        return MfaChallengeResponse(challenge_token=create_mfa_challenge_token(user))
     return _new_session_response(session, user, response)
 
 
@@ -282,6 +296,70 @@ def confirm_password_reset(
     """Spend the link: the new password applies, and every session it opened ends."""
     password_reset_service.confirm(session, token=payload.token, password=payload.password)
     return Response(status_code=204)
+
+
+@router.post("/mfa/setup", response_model=MfaSetupResponse)
+def mfa_setup(
+    user: User = Depends(get_current_user), session: Session = Depends(get_session)
+) -> MfaSetupResponse:
+    """Start enrolling an authenticator app for the signed-in account."""
+    secret, uri = mfa_service.begin_setup(session, user=user)
+    return MfaSetupResponse(secret=secret, otpauth_uri=uri)
+
+
+@router.post("/mfa/enable", response_model=MfaRecoveryCodesResponse)
+def mfa_enable(
+    payload: MfaConfirmRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> MfaRecoveryCodesResponse:
+    """Turn it on, once a code proves the app holds the secret, and hand over the codes."""
+    codes = mfa_service.confirm_setup(session, user=user, code=payload.code)
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.post("/mfa/disable", status_code=204)
+def mfa_disable(
+    payload: MfaDisableRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Turn it off. The password is required: a borrowed session must not be enough."""
+    mfa_service.disable(session, user=user, password=payload.password)
+    return Response(status_code=204)
+
+
+@router.post("/mfa/recovery-codes", response_model=MfaRecoveryCodesResponse)
+def mfa_new_recovery_codes(
+    payload: MfaConfirmRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> MfaRecoveryCodesResponse:
+    """Replace the recovery codes. Spending a current code is the price of a new set."""
+    codes = mfa_service.regenerate_recovery_codes(session, user=user, code=payload.code)
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.get("/mfa/recovery-codes", response_model=MfaRemainingResponse)
+def mfa_remaining_recovery_codes(
+    user: User = Depends(get_current_user), session: Session = Depends(get_session)
+) -> MfaRemainingResponse:
+    """How many recovery codes are left. The codes themselves are never readable."""
+    return MfaRemainingResponse(
+        remaining=mfa_service.remaining_recovery_codes(session, user=user)
+    )
+
+
+@router.post("/mfa/challenge", response_model=TokenResponse)
+def mfa_challenge(
+    payload: MfaChallengeRequest,
+    request: Request,
+    response: Response,
+    session: Session = Depends(get_session),
+) -> TokenResponse:
+    """Finish a sign-in that owed a second factor: app code or recovery code."""
+    user = mfa_service.verify_challenge(session, token=payload.challenge_token, code=payload.code)
+    return _new_session_response(session, user, response)
 
 
 @router.get("/me", response_model=UserResponse)
