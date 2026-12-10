@@ -5,7 +5,6 @@ risk rather than to an implementation detail.
 """
 
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

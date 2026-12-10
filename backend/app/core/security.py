@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import jwt
 from argon2 import PasswordHasher
@@ -14,6 +15,10 @@ from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.models.user import ROLE_ADMIN, User
+
+TOKEN_TYPE_ACCESS = "access"
+TOKEN_TYPE_REFRESH = "refresh"
+REQUIRED_CLAIMS = ["exp", "iat", "sub", "type"]
 
 _hasher = PasswordHasher()
 _bearer = HTTPBearer(auto_error=False)
@@ -30,21 +35,59 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user: User) -> str:
+@lru_cache
+def dummy_password_hash() -> str:
+    """A real Argon2 hash to verify against when the account does not exist.
+
+    Verifying something keeps the failure path as slow as a wrong password, so
+    response time does not reveal which emails are registered.
+    """
+    return _hasher.hash("timing-equalisation-placeholder")
+
+
+def _issue(user: User, token_type: str, minutes: int) -> str:
     settings = get_settings()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes)
-    payload = {"sub": str(user.id), "role": user.role, "exp": expires_at}
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user.id),
+        "type": token_type,
+        "iat": now,
+        "exp": now + timedelta(minutes=minutes),
+        "jti": uuid.uuid4().hex,
+    }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def _decode(token: str) -> dict:
+def create_access_token(user: User) -> str:
+    return _issue(user, TOKEN_TYPE_ACCESS, get_settings().access_token_minutes)
+
+
+def create_refresh_token(user: User) -> str:
+    return _issue(user, TOKEN_TYPE_REFRESH, get_settings().refresh_token_minutes)
+
+
+def decode_token(token: str, *, expected_type: str) -> dict:
+    """Verify a token and insist it is the kind of token this endpoint accepts.
+
+    The algorithm list is pinned rather than read from the token, and every
+    claim the API relies on must be present, so a token cannot arrive without an
+    expiry or with a type the caller was never issued.
+    """
     settings = get_settings()
     try:
-        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+            options={"require": REQUIRED_CLAIMS},
+        )
     except jwt.ExpiredSignatureError as exc:
         raise AppError("TOKEN_EXPIRED", "Your session has expired. Please sign in again.", 401) from exc
     except jwt.PyJWTError as exc:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
+    if payload.get("type") != expected_type:
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
+    return payload
 
 
 def get_current_user(
@@ -54,7 +97,7 @@ def get_current_user(
     """Resolve the caller from the bearer token, or fail with 401."""
     if credentials is None:
         raise AppError("AUTHENTICATION_REQUIRED", "Sign in to continue.", 401)
-    payload = _decode(credentials.credentials)
+    payload = decode_token(credentials.credentials, expected_type=TOKEN_TYPE_ACCESS)
     try:
         user_id = uuid.UUID(payload["sub"])
     except (KeyError, ValueError) as exc:

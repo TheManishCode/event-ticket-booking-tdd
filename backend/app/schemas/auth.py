@@ -1,4 +1,4 @@
-"""Request and response models for registration and login."""
+"""Request and response models for registration, login and token refresh."""
 
 import uuid
 
@@ -15,6 +15,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
 class UserResponse(BaseModel):
     id: uuid.UUID
     email: EmailStr
@@ -25,5 +29,7 @@ class UserResponse(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
+    expires_in: int
     user: UserResponse

@@ -1,18 +1,37 @@
 """Application factory and the routes that do not belong to a domain router."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
+from app.core.http import SecurityHeadersMiddleware
+from app.core.logging import install_log_redaction
 from app.routers import auth, bookings, events
 
 
 def create_app() -> FastAPI:
+    settings = get_settings()
+    settings.assert_startable()
+    install_log_redaction()
+
     app = FastAPI(
         title="Event Ticket Booking System",
         version="0.1.0",
         description="TDD kata submission for the Incubyte Software Craftsperson Apprenticeship.",
     )
     app.add_exception_handler(AppError, app_error_handler)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+        expose_headers=["Retry-After"],
+        max_age=600,
+    )
+
     app.include_router(auth.router)
     app.include_router(events.router)
     app.include_router(bookings.router)

@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import Base, get_session
+from app.core.rate_limit import login_limiter
 from app.main import create_app
 
 
@@ -49,6 +50,7 @@ def engine(database_url: str):
 @pytest.fixture(autouse=True)
 def clean_database(engine) -> Iterator[None]:
     """Start every test from empty tables, whatever the previous test left behind."""
+    login_limiter.reset()
     yield
     tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
     if tables:

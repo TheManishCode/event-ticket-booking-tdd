@@ -4,20 +4,50 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MINIMUM_JWT_SECRET_LENGTH = 32
+DEVELOPMENT_SECRET = "development-only-secret-not-for-production"
+KNOWN_PLACEHOLDER_SECRETS = {
+    "",
+    DEVELOPMENT_SECRET,
+    "change-me-in-env",
+    "replace-with-a-random-string-of-at-least-32-characters",
+}
+
 
 class Settings(BaseSettings):
     """Runtime configuration.
 
-    Values come from environment variables (or a local .env file). Nothing here
-    has a production-grade default for secrets.
+    Values come from environment variables (or a local .env file). Secrets have
+    no usable production default: `assert_startable` refuses to boot production
+    with a placeholder or a short signing key.
     """
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
+    environment: str = "development"
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/booking"
-    jwt_secret: str = "change-me-in-env"
+    jwt_secret: str = DEVELOPMENT_SECRET
     jwt_algorithm: str = "HS256"
-    access_token_minutes: int = 60
+    access_token_minutes: int = 15
+    refresh_token_minutes: int = 60 * 24 * 7
+    cors_origins: str = ""
+    auth_max_attempts: int = 10
+    auth_attempt_window_seconds: int = 300
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """The explicit browser origins allowed to call the API, from a comma-separated list."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def assert_startable(self) -> None:
+        """Refuse to start a production process with a signing key anyone could guess."""
+        if self.environment.lower() != "production":
+            return
+        if self.jwt_secret in KNOWN_PLACEHOLDER_SECRETS or len(self.jwt_secret) < MINIMUM_JWT_SECRET_LENGTH:
+            raise RuntimeError(
+                "JWT_SECRET must be a random string of at least "
+                f"{MINIMUM_JWT_SECRET_LENGTH} characters when ENVIRONMENT=production."
+            )
 
 
 @lru_cache
