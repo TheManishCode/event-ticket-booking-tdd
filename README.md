@@ -58,6 +58,52 @@ report healthy.
 values. Change them before running this anywhere shared; the API refuses to start
 in production with the placeholder secret.
 
+### From a clean clone on Windows
+
+The container path is the short one: Docker Desktop brings PostgreSQL, the API
+and the built SPA up together, and nothing else has to be installed.
+
+What you need first:
+
+- **Docker Desktop 4.x** with Compose v2. Check it with `docker compose version`;
+  it should print `Docker Compose version v2.x`. The old `docker-compose` binary
+  (v1) is not what these steps use. Start Docker Desktop and wait for the whale
+  icon to stop animating before you run anything.
+- **Git for Windows**. Check with `git --version`.
+- Windows 10 version 2004 or newer, or Windows 11: Docker Desktop needs the WSL2
+  backend on both.
+
+Then, in PowerShell or Git Bash:
+
+1. `git clone https://github.com/TheManishCode/event-ticket-booking-tdd.git`
+2. `cd event-ticket-booking-tdd`
+3. `docker compose up --build`
+   The first run pulls four images (postgres:16, python:3.12-slim, node:22-alpine,
+   nginx:1.27-alpine) and builds the API and SPA images, so give it a few minutes.
+   Leave the window open; it prints the container logs.
+4. Wait for `Application startup complete` in the logs, then open
+   <http://localhost:5173>. The API applies migrations and seeds the demo
+   accounts and events on start, so the events page has content on the first
+   load.
+5. Sign in at <http://localhost:5173/login> as `admin@kata.dev` /
+   `admin-password-123` for the admin pages, or `asha@kata.dev` /
+   `user-password-123` for a plain user. Nothing needs to be created by hand.
+6. `docker compose down` stops it and keeps the database; `docker compose down -v`
+   also throws the database away, so the next start seeds a fresh one.
+
+Two things that catch people on Windows:
+
+- **Port 5432 already in use.** A PostgreSQL installed on Windows usually holds
+  it, and compose then refuses to start the `db` service. Either stop that service,
+  or change the published port in `docker-compose.yml` from `"5432:5432"` to
+  `"5433:5432"`. Nothing else needs to change: the API reaches the database over
+  the compose network at `db:5432`, not through the published port.
+- **Ports 8000 and 5173 must also be free.** If something else owns them, change
+  the left-hand side of the matching `ports:` entry the same way.
+
+The `Makefile` targets are shortcuts for Linux and macOS; on Windows use the
+`docker compose` commands directly.
+
 ### Demo accounts
 
 | Role | Email | Password |
@@ -70,6 +116,10 @@ These are development defaults from `backend/scripts/seed.py`. Override them wit
 and never reuse them anywhere real.
 
 ### Without containers
+
+Use this route if you would rather run the pieces directly. It needs
+**Python 3.10 or newer** (the container uses 3.12) and **Node 20.19 or newer, or
+22.12 or newer** (Vite 8 refuses to start below that; the container uses Node 22).
 
 Start a PostgreSQL 16 first; the API and its tests both talk to a real server.
 
@@ -96,6 +146,11 @@ cd frontend
 npm install
 npm run dev
 ```
+
+On Windows those `export` lines are PowerShell, not cmd: use
+`$env:DATABASE_URL="postgresql+psycopg://postgres:postgres@localhost:5432/booking"`
+and the same shape for `TICKET_LINK_KEY`. In Git Bash the `export` form works as
+written.
 
 The Vite dev server proxies `/api` to `http://localhost:8000`, so the browser
 talks to one origin in development.
