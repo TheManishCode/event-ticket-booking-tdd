@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.models.booking import STATUS_CONFIRMED, Booking
 from app.models.event import Event
+from app.models.hold import STATUS_CONFIRMED as HOLD_CONFIRMED
 from app.models.hold import (
-    STATUS_CONFIRMED as HOLD_CONFIRMED,
     STATUS_EXPIRED,
     STATUS_HELD,
     STATUS_RELEASED,

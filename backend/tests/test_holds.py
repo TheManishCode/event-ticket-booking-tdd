@@ -25,8 +25,8 @@ def headers(client: TestClient, email: str = "asha@example.com") -> dict:
 
 @pytest.fixture
 def admin_headers(client: TestClient, db_session) -> dict:
-    from app.models.user import ROLE_ADMIN, User
     from app.core.security import hash_password
+    from app.models.user import ROLE_ADMIN, User
 
     user = User(email="admin@example.com", password_hash=hash_password("admin password phrase"), role=ROLE_ADMIN)
     db_session.add(user)
