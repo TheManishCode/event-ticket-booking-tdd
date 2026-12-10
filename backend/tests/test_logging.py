@@ -145,14 +145,12 @@ def test_an_expired_hold_says_which_hold_and_how_many_seats(
 def test_a_refused_admission_says_why(
     client: TestClient, admin_headers: dict, buyer: dict, records: Recorder, db_session
 ) -> None:
-    from app.models.booking import STATUS_CANCELLED, Booking
-
     event = make_event(client, admin_headers)
     booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=buyer).json()
     token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=buyer).json()["token"]
-    row = db_session.get(Booking, uuid.UUID(booking["id"]))
-    row.status = STATUS_CANCELLED
-    db_session.commit()
+    # Cancel through the endpoint: a cancelled booking is a state the app reaches,
+    # so the seats go back and the row stays consistent.
+    assert client.post(f"/api/bookings/{booking['id']}/cancel", headers=buyer).status_code == 200
 
     client.post(f"/api/tickets/{token}/admit")
 

@@ -55,8 +55,30 @@ def test_a_seat_change_rebuilds_the_index(db_session) -> None:
     event = _add_event(db_session, "KATA-CACHE-1", seats=10)
     before = retrieval.get_index(db_session)
 
-    event.seats_available = 3
+    # Seven seats sold, arranged the way the app sells them: the count moves and a
+    # booking exists to account for it.
+    from app.core.security import hash_password
+    from app.models.booking import Booking
+    from app.models.user import User
+    from app.repositories import event_repository
+
+    buyer = User(email="cache-buyer@example.com", password_hash=hash_password("cache password"), role="user")
+    db_session.add(buyer)
+    db_session.flush()
+    assert event_repository.decrement_seats(db_session, event.id, 7) == 3
+    db_session.add(
+        Booking(
+            user_id=buyer.id,
+            event_id=event.id,
+            tickets=7,
+            unit_price=event.ticket_price,
+            total_price=event.ticket_price * 7,
+            status="confirmed",
+        )
+    )
     db_session.commit()
+    # The seat moves are Core UPDATEs, so the identity map still holds the old row.
+    db_session.expire_all()
 
     after = retrieval.get_index(db_session)
 

@@ -42,7 +42,9 @@ async function request<T>(path: string, init: RequestInit = {}, allowRefresh = t
 
   let response: Response
   try {
-    response = await fetch(`${BASE}${path}`, { ...init, headers })
+    // The refresh token is an HttpOnly cookie on this same origin, so the browser
+    // only sends it when the request asks to include credentials.
+    response = await fetch(`${BASE}${path}`, { ...init, headers, credentials: 'include' })
   } catch {
     // The browser says "Failed to fetch" here, which tells a visitor nothing.
     throw new ApiError(0, 'NETWORK', 'Could not reach the server. Check your connection and try again.')

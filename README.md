@@ -52,7 +52,18 @@ and seeds the demo accounts and events on start, and the SPA waits for the API t
 report healthy.
 
 - App: http://localhost:5173
-- API: http://localhost:8000 (OpenAPI at `/docs`)
+- App and API on one origin: http://localhost:8000 (OpenAPI at `/docs`)
+
+The API image also contains the built SPA, so the same image can serve the whole
+app on a single origin. That is how it is deployed: one web service, no static
+site and no second hostname. The browser then treats the session cookie as
+first-party, which matters because Safari blocks third-party cookies outright and
+a visitor there would be signed out on every reload. In that setup the API process
+serves the hashed assets, answers a client-side route such as `/bookings` with
+`index.html`, and still answers an unknown `/api/...` path with a JSON 404 rather
+than the app shell. Locally, `docker compose` keeps nginx in front, and the Vite
+dev server proxies `/api`, so all three arrangements are one origin to the
+browser.
 
 `JWT_SECRET` and the demo passwords in `docker-compose.yml` are local development
 values. Change them before running this anywhere shared; the API refuses to start

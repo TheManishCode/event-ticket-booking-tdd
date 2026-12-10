@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     refresh_cookie_secure: bool | None = None
     refresh_cookie_domain: str = ""
     cors_origins: str = ""
+    # The built frontend, served by this app so the browser sees one origin. Empty
+    # means this process serves the API only, which is what the tests and the Vite
+    # dev server want.
+    frontend_dist: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
     # A wrong password never locks an account: guessing by a stranger must not

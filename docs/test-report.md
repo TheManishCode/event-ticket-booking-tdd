@@ -35,6 +35,8 @@ All checks passed!
 | `test_index_cache.py` | 3 | one index build per unchanged catalogue, a rebuild on a new event and on a seat change |
 | `test_security.py` | 24 | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
 | `test_sessions.py` | 10 | tokens carry their session id, logout ends the access token at once, logout works from the refresh token alone, one device signing out leaves another signed in, a rotated refresh token works once, a replay is refused and ends the session, rotation extends the refresh life, a token with no session id is refused, the refresh cookie carries HttpOnly, a /api/auth path, SameSite=Lax and no Domain, and it is Secure once the environment is production |
+| `test_availability_invariant.py` | 11 | every path that moves seats leaves `available + held + booked == total`, and an autouse fixture checks every event after every test in the suite |
+| `test_spa_serving.py` | 7 | one origin: the app is served at the root and on client-side routes, assets keep their content type, an API route still wins, an unknown API path answers JSON, a traversal is refused, and no build means no page |
 | `test_seed.py` | 1 | every demo account in this README can register and sign in through the API |
 
 ## Frontend

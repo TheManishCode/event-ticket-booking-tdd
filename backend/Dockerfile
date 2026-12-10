@@ -1,8 +1,23 @@
+# One image, one origin. The SPA is built here and served by the API process, so
+# the browser sees a single origin: the session cookie is first-party (Safari
+# blocks third-party cookies outright, which would sign a visitor out on every
+# reload) and no CORS allowance or VITE_API_BASE is needed in production.
+
+FROM node:22-alpine AS frontend
+
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    FRONTEND_DIST=/app/static
 
 # A dedicated unprivileged account: if the process is compromised it cannot
 # write to the application code or install anything.
@@ -17,6 +32,7 @@ COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app alembic ./alembic
 COPY --chown=app:app app ./app
 COPY --chown=app:app scripts ./scripts
+COPY --from=frontend --chown=app:app /build/dist ./static
 
 USER app
 

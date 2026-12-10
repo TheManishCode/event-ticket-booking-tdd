@@ -76,6 +76,27 @@ def clean_database(engine) -> Iterator[None]:
             conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 
 
+@pytest.fixture(autouse=True)
+def seats_add_up_after_every_test(engine) -> Iterator[None]:
+    """Check the seat invariant on every event every test leaves behind.
+
+    A test that asserts its own numbers cannot notice a path it never thought to
+    exercise. This checks the relationship instead, for whatever rows the test
+    touched, so a state change that takes a seat and never gives it back fails
+    here even in a test that was written about something else.
+    """
+    yield
+    from tests.invariants import assert_seats_add_up
+
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    check = factory()
+    try:
+        for event_id in check.scalars(text("SELECT id FROM events")):
+            assert_seats_add_up(check, event_id)
+    finally:
+        check.close()
+
+
 @pytest.fixture
 def db_session(engine) -> Iterator[Session]:
     """A session per test, for tests that need to arrange rows directly."""

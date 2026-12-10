@@ -281,13 +281,9 @@ def test_a_cancelled_booking_cannot_be_admitted(
     client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
 ) -> None:
     """The door must not admit a ticket whose seat is back on sale."""
-    from app.models.booking import STATUS_CANCELLED, Booking
-
     token = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers).json()["token"]
-    row = db_session.get(Booking, uuid.UUID(booking["id"]))
-    assert row is not None
-    row.status = STATUS_CANCELLED
-    db_session.commit()
+    # Cancel the way a customer does, so the seats return and the row is real.
+    assert client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers).status_code == 200
 
     shown = client.get(f"/api/tickets/{token}")
     assert shown.status_code == 200
@@ -304,12 +300,7 @@ def test_a_cancelled_booking_cannot_be_admitted(
 def test_a_cancelled_booking_gets_no_new_link(
     client: TestClient, user_headers: dict, booking: dict, link_keys, db_session
 ) -> None:
-    from app.models.booking import STATUS_CANCELLED, Booking
-
-    row = db_session.get(Booking, uuid.UUID(booking["id"]))
-    assert row is not None
-    row.status = STATUS_CANCELLED
-    db_session.commit()
+    assert client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers).status_code == 200
 
     refused = client.post(f"/api/bookings/{booking['id']}/ticket-link", headers=user_headers)
 

@@ -1,11 +1,13 @@
 """Application factory and the routes that do not belong to a domain router."""
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
@@ -13,6 +15,41 @@ from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import HoldReaper
 from app.routers import ask, auth, bookings, events, holds, ticket_links
+
+
+def _serve_frontend(app: FastAPI, dist: str) -> None:
+    """Serve the built single-page app from this origin, after the API routes.
+
+    One origin is what makes the session cookie first-party: a split origin puts
+    the refresh cookie in the third-party bucket, which Safari blocks outright, so
+    a visitor there would be signed out on every reload.
+
+    The catch-all is registered last so a real API route always wins, and anything
+    under /api that no route claimed answers with the API's own JSON 404 rather
+    than the app shell: a mistyped endpoint should look like a missing endpoint,
+    not like a page that quietly succeeded.
+    """
+    if not dist or not os.path.isdir(dist):
+        return
+
+    index = os.path.join(dist, "index.html")
+    assets = os.path.join(dist, "assets")
+    if os.path.isdir(assets):
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            return JSONResponse(
+                status_code=404,
+                content={"error": {"code": "NOT_FOUND", "message": "That endpoint does not exist."}},
+            )
+        candidate = os.path.normpath(os.path.join(dist, full_path))
+        # Anything that escapes the dist directory is not a file we serve.
+        if full_path and candidate.startswith(os.path.abspath(dist)) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        # A client-side route such as /bookings has no file of its own.
+        return FileResponse(index)
 
 
 def create_app() -> FastAPI:
@@ -78,6 +115,7 @@ def create_app() -> FastAPI:
     app.include_router(bookings.router)
     app.include_router(ticket_links.router)
     app.include_router(ask.router)
+    _serve_frontend(app, settings.frontend_dist)
     if settings.hold_enabled:
         app.include_router(holds.router)
 
