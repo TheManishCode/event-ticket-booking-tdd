@@ -8,34 +8,36 @@ runs against the `postgres:16` service container through `TEST_DATABASE_URL`.
 
 ```
 $ cd backend && pytest -q
-............................................................             [100%]
+109 passed
 
 $ ruff check .
 All checks passed!
 ```
 
-60 tests, all passing. What they cover, by file:
+109 tests. What they cover, by file:
 
-| File | What it proves |
-|---|---|
-| `test_health.py` | the app boots against a real database and answers `/health` |
-| `test_auth.py` | registration, the password floor, login, token identity, role escalation ignored |
-| `test_events.py` | admin-only event mutation, unique event codes, search by every filter |
-| `test_bookings.py` | ticket bounds, price recorded at booking time, owner-only cancellation, cancel twice refused |
-| `test_concurrency.py` | two sessions racing for the last seats: exactly one wins, no oversell |
-| `test_security.py` | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
-| `test_seed.py` | every demo account in this README can register and sign in through the API |
+| File | Tests | What it proves |
+|---|---|---|
+| `test_health.py` | 1 | the app boots against a real database and answers `/health` |
+| `test_auth.py` | 8 | registration, the password floor, login, token identity, role escalation ignored |
+| `test_events.py` | 12 | admin-only event mutation, unique event codes, search by every filter |
+| `test_bookings.py` | 14 | ticket bounds, price recorded at booking time, owner-only cancellation, cancel twice refused |
+| `test_concurrency.py` | 2 | two sessions racing for the last seats: exactly one wins, no oversell |
+| `test_holds.py` | 8 | a hold reserves seats without selling them, expires, and is released by the next booking |
+| `test_ticket_links.py` | 14 | a link is single-use, tamper-evident and expiring, and reading it never spends it |
+| `test_public_rate_limit.py` | 4 | each public endpoint has its own per-address budget and answers 429 with `Retry-After` |
+| `test_ask_api.py` | 4 | the answer endpoint refuses off-topic questions and cites the policy it used |
+| `test_retrieval.py` | 9 | the retrieval evaluation: 21 questions, precision@3 and refusal accuracy |
+| `test_index_cache.py` | 3 | one index build per unchanged catalogue, a rebuild on a new event and on a seat change |
+| `test_security.py` | 24 | token type separation, algorithm pinning, expiry, uniform login failures, throttling, headers, CORS, secret guard, log redaction, container and CI checks |
+| `test_seed.py` | 1 | every demo account in this README can register and sign in through the API |
 
 ## Frontend
 
 ```
 $ cd frontend && npm test -- --run
- ✓ src/components/EventCard.test.tsx (2 tests)
- ✓ src/components/BookingList.test.tsx (2 tests)
- ✓ src/api/client.test.ts (3 tests)
- ✓ src/lib/rules.test.ts (7 tests)
- Test Files  4 passed (4)
-      Tests  14 passed (14)
+ Test Files  10 passed (10)
+      Tests  42 passed (42)
 
 $ npm run build
 ✓ built in 261ms
@@ -43,5 +45,26 @@ $ npm run build
 
 The component tests cover the states the assessment names: Book disabled when
 sold out or already started, and Cancel offered only on a confirmed booking
-before the event starts. The client test covers the refresh-and-replay path for
-an expired access token.
+before the event starts. They also cover the states a reviewer drives by hand:
+the two-step dialog and its running total, the empty result, the failed request,
+the confirm-before-cancel dialog, the ticket page before and after the link is
+used, the URL carrying the search and the filters, and the pause in typing before
+a search fires. `theme.test.ts` fails the build if a component asks for a colour
+that the theme does not define, which is how a white-on-white button got caught.
+
+`src/a11y.test.tsx` runs axe over the event card, the booking dialog and the
+empty events page, and includes one deliberately broken case so the suite proves
+the check can fail.
+
+## Continuous integration
+
+The last run on GitHub Actions was on `9e6b3be6f0df93d768c46fe3bd0b6aea4e7a87b3`:
+[run 48628843813](https://github.com/TheManishCode/event-ticket-booking-tdd/actions/runs/48628843813),
+conclusion success. It runs the backend suite against `postgres:16`, ruff, the
+frontend tests, the production build, `pip-audit`, `npm audit` and the Docker
+cold start the README describes.
+
+The commits after that sha (the theme fix and the copy fixes in the screenshots
+below) are tested locally with the numbers above and have not been through a CI
+run of their own yet. The run above is the one to read; a newer run supersedes it
+once it is green.

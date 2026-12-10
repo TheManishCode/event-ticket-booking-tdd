@@ -127,21 +127,54 @@ The full output is in [`docs/test-report.md`](docs/test-report.md).
 
 ## Screenshots
 
-| Events | Booking |
-|---|---|
-| ![Event list](docs/screenshots/01-events.png) | ![Booking dialog](docs/screenshots/03-booking-dialog.png) |
+Every shot below was taken against a freshly seeded database, at 1280 wide and
+at 360 wide, and looked at before it was committed. Desktop first:
 
-| My bookings | Administration |
+| Events | Search and filters |
 |---|---|
-| ![My bookings](docs/screenshots/04-my-bookings.png) | ![Admin](docs/screenshots/07-admin.png) |
+| ![Event list](docs/screenshots/01-events.png) | ![Filters](docs/screenshots/02-filters.png) |
 
-| Editing an event | After saving |
+| Nothing matches | Questions about booking |
 |---|---|
-| ![Edit event](docs/screenshots/08-admin-edit.png) | ![Saved](docs/screenshots/09-admin-saved.png) |
+| ![Empty search](docs/screenshots/03-empty.png) | ![Ask panel](docs/screenshots/04-ask.png) |
 
-| Sign in | Search | Mobile |
+| Booking, step 1 | Booking, step 2 with the running total |
+|---|---|
+| ![Booking dialog step 1](docs/screenshots/05-dialog-step1.png) | ![Booking dialog step 2](docs/screenshots/06-dialog-step2.png) |
+
+| My bookings | Cancelling asks first |
+|---|---|
+| ![My bookings](docs/screenshots/07-bookings.png) | ![Confirm cancel](docs/screenshots/08-confirm-cancel.png) |
+
+| An admission link | The same link after it is used |
+|---|---|
+| ![Ticket](docs/screenshots/09-ticket.png) | ![Ticket used](docs/screenshots/10-ticket-used.png) |
+
+| Loading | A failed request |
+|---|---|
+| ![Loading](docs/screenshots/16-loading.png) | ![Error state](docs/screenshots/17-error.png) |
+
+| Administration | Editing an event | After saving |
 |---|---|---|
-| ![Sign in](docs/screenshots/02-sign-in.png) | ![Search](docs/screenshots/05-search.png) | ![Mobile](docs/screenshots/06-events-mobile.png) |
+| ![Admin](docs/screenshots/18-admin.png) | ![Edit event](docs/screenshots/19-admin-edit.png) | ![Saved](docs/screenshots/20-admin-saved.png) |
+
+| Sign in | Create an account | Signing in |
+|---|---|---|
+| ![Sign in](docs/screenshots/21-sign-in.png) | ![Register](docs/screenshots/22-register.png) | ![Filled](docs/screenshots/23-sign-in-filled.png) |
+
+The same screens at 360px:
+
+| Events | Nothing matches |
+|---|---|
+| ![Events at 360](docs/screenshots/11-events-360.png) | ![Empty at 360](docs/screenshots/12-empty-360.png) |
+
+| Booking, step 1 | Booking, step 2 |
+|---|---|
+| ![Dialog at 360](docs/screenshots/13-dialog-360.png) | ![Dialog step 2 at 360](docs/screenshots/14-dialog-360-review.png) |
+
+| My bookings at 360 |
+|---|
+| ![Bookings at 360](docs/screenshots/15-bookings-360.png) |
 
 ## How the hard parts work
 
