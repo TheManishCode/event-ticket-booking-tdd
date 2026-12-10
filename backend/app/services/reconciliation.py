@@ -17,9 +17,12 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
 from app.models.booking import Booking
 from app.models.event import Event
 from app.models.hold import Hold
+from app.models.user import User
+from app.services import change_log
 
 logger = logging.getLogger("app.reconcile")
 
@@ -78,3 +81,60 @@ def expected_available(session: Session, event_id: uuid.UUID) -> int | None:
         return None
     held, booked = _counts(session, event)
     return event.seats_total - held - booked
+
+
+def repair_availability(session: Session, *, event_id: uuid.UUID, actor: User) -> dict[str, object]:
+    """Recompute an event's availability from its rows, or refuse and say why.
+
+    Applying a repair is safe only when the rows themselves agree: total minus held
+    minus booked has to land between zero and the total. When it does not, the data
+    contradicts itself, and guessing would hide the contradiction instead of
+    surfacing it, so this refuses, logs at error with the numbers, and says in plain
+    words that an administrator has to look at the bookings.
+    """
+    event = session.get(Event, event_id, populate_existing=True)
+    if event is None:
+        raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+
+    held, booked = _counts(session, event)
+    expected = event.seats_total - held - booked
+    if expected < 0 or expected > event.seats_total:
+        logger.error(
+            "seats_repair_refused event_id=%s event_code=%s stored=%s expected=%s held=%s booked=%s total=%s",
+            event.id,
+            event.event_code,
+            event.seats_available,
+            expected,
+            held,
+            booked,
+            event.seats_total,
+        )
+        raise AppError(
+            "SEATS_DISAGREE",
+            "This event's bookings and holds do not agree with its seat count, so nothing was changed. "
+            "An administrator needs to look at the bookings for this event before it can be repaired.",
+            409,
+            {"stored": event.seats_available, "expected": expected, "held": held, "booked": booked},
+        )
+
+    before = event.seats_available
+    changed = before != expected
+    if changed:
+        event.seats_available = expected
+    change_log.record(
+        session,
+        actor=actor,
+        action="seats_reconciled",
+        target_type="event",
+        target_id=event.id,
+        seats_before=before,
+        seats_after=expected,
+        held=held,
+        booked=booked,
+        total=event.seats_total,
+    )
+    session.commit()
+    logger.info(
+        "seats_repaired event_id=%s changed=%s before=%s after=%s", event.id, changed, before, expected
+    )
+    return {"changed": changed, "available": expected, "before": before}

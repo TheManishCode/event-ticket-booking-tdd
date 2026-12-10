@@ -14,7 +14,7 @@ from app.core.errors import AppError, app_error_handler
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import HoldReaper
-from app.routers import ask, auth, bookings, events, holds, ticket_links
+from app.routers import admin, ask, auth, bookings, events, holds, ticket_links
 
 
 def _check_seat_arithmetic() -> None:
@@ -135,6 +135,7 @@ def create_app() -> FastAPI:
     app.include_router(bookings.router)
     app.include_router(ticket_links.router)
     app.include_router(ask.router)
+    app.include_router(admin.router)
     _serve_frontend(app, settings.frontend_dist)
     if settings.hold_enabled:
         app.include_router(holds.router)

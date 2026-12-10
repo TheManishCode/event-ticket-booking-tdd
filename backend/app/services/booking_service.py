@@ -11,8 +11,9 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
+from app.models.user import User
 from app.repositories import booking_repository, event_repository
-from app.services import hold_service, ticket_limits
+from app.services import change_log, hold_service, ticket_limits
 
 logger = logging.getLogger("app.booking")
 
@@ -137,6 +138,47 @@ def cancel(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> Bo
     booking.status = STATUS_CANCELLED
     booking.cancelled_at = _now()
     event_repository.return_seats(session, event.id, booking.tickets)
+    session.commit()
+    session.refresh(booking)
+    return booking
+
+
+def cancel_as_admin(session: Session, *, actor: User, booking_id: uuid.UUID, reason: str) -> Booking:
+    """Cancel someone else's booking, including after the event has started.
+
+    A customer cancelling after the doors open would be erasing the record that
+    they did not turn up, so only an administrator can do it: the seat comes back
+    to the organiser, and the action is written to the change log with the numbers,
+    because a returned seat after the start has to be attributable to a person.
+    """
+    booking = booking_repository.get_for_update(session, booking_id)
+    if booking is None:
+        raise AppError("BOOKING_NOT_FOUND", "That booking does not exist.", 404)
+    if booking.status == STATUS_CANCELLED:
+        raise AppError("ALREADY_CANCELLED", "That booking was already cancelled.", 409)
+
+    event = session.get(Event, booking.event_id)
+    if event is None:
+        raise AppError("EVENT_NOT_FOUND", "That event does not exist.", 404)
+
+    started = event.starts_at <= _now()
+    before = event.seats_available
+    booking.status = STATUS_CANCELLED
+    booking.cancelled_at = _now()
+    event_repository.return_seats(session, event.id, booking.tickets)
+    change_log.record(
+        session,
+        actor=actor,
+        action="booking_cancelled_by_admin",
+        target_type="booking",
+        target_id=booking.id,
+        event_id=str(event.id),
+        tickets=booking.tickets,
+        seats_before=before,
+        seats_after=before + booking.tickets,
+        event_had_started=started,
+        reason=reason,
+    )
     session.commit()
     session.refresh(booking)
     return booking
