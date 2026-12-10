@@ -16,6 +16,7 @@ export class ApiError extends Error {
 }
 
 let token: string | null = null
+let refreshHandler: (() => Promise<string | null>) | null = null
 
 export function setToken(value: string | null) {
   token = value
@@ -25,7 +26,15 @@ export function getToken() {
   return token
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * Register the callback that trades a refresh token for a new access token.
+ * The client uses it once per request when the server reports an expired token.
+ */
+export function setRefreshHandler(handler: (() => Promise<string | null>) | null) {
+  refreshHandler = handler
+}
+
+async function request<T>(path: string, init: RequestInit = {}, allowRefresh = true): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body) headers.set('Content-Type', 'application/json')
@@ -33,6 +42,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const response = await fetch(`${BASE}${path}`, { ...init, headers })
   if (response.status === 204) return undefined as T
+
+  if (response.status === 401 && allowRefresh && refreshHandler) {
+    const refreshed = await refreshHandler()
+    if (refreshed) {
+      setToken(refreshed)
+      return request<T>(path, init, false)
+    }
+  }
 
   const text = await response.text()
   const payload = text ? JSON.parse(text) : null
@@ -55,11 +72,16 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   login: (email: string, password: string) =>
-    request<{ access_token: string; user: { id: string; email: string; role: 'user' | 'admin' } }>(
-      '/api/auth/login',
-      { method: 'POST', body: JSON.stringify({ email, password }) },
-    ),
+    request<import('./types').AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
   me: () => request<{ id: string; email: string; role: 'user' | 'admin' }>('/api/auth/me'),
+  refresh: (refreshToken: string) =>
+    request<import('./types').AuthResponse>('/api/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }, false),
   listEvents: () => request<import('./types').Event[]>('/api/events'),
   searchEvents: (params: Record<string, string>) =>
     request<import('./types').Event[]>(`/api/events/search?${new URLSearchParams(params)}`),
