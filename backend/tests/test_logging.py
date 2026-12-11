@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.reaper import Reaper
+from tests.second_factor import enrol as _second_factor
 
 
 class Recorder(logging.Handler):
@@ -95,6 +96,7 @@ def admin_headers(client: TestClient, db_session) -> dict:
     token = client.post(
         "/api/auth/login", json={"email": "log-admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return {"Authorization": f"Bearer {token}"}
 
 

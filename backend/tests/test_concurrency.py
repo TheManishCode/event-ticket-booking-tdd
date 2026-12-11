@@ -12,6 +12,7 @@ from app.core.security import hash_password
 from app.models.event import Event
 from app.models.user import User
 from app.services import booking_service
+from tests.second_factor import enrol as _second_factor
 
 
 @pytest.fixture
@@ -140,6 +141,9 @@ def test_eight_callers_racing_for_the_last_seat_get_exactly_one_booking(racing_c
     session.execute(_text("UPDATE users SET role = 'admin' WHERE email = 'race-admin@example.com'"))
     session.commit()
     session.close()
+    # Promoted after signing in: the admin routes need a session that proved a
+    # second factor, so this one enrols one before it is used.
+    _second_factor(racing_client, {"Authorization": f"Bearer {admin_token}"})
 
     racing_client.post(
         "/api/auth/register", json={"email": "race-buyer@example.com", "password": "correct horse battery"}

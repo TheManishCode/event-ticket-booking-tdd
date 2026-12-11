@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.services import hold_service
+from tests.second_factor import enrol as _second_factor
 
 
 def headers(client: TestClient, email: str = "asha@example.com") -> dict:
@@ -36,6 +37,7 @@ def admin_headers(client: TestClient, db_session) -> dict:
     token = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return {"Authorization": f"Bearer {token}"}
 
 

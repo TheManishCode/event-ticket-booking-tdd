@@ -21,11 +21,20 @@ def hash_refresh(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def start(session: Session, *, user_id: uuid.UUID) -> AuthSession:
-    """Open a session; the refresh token it is keyed on is attached next."""
+def start(
+    session: Session, *, user_id: uuid.UUID, second_factor_proved: bool = False
+) -> AuthSession:
+    """Open a session; the refresh token it is keyed on is attached next.
+
+    `second_factor_proved` is the caller saying the sign-in passed a second factor.
+    It is a fact about this session, not about the account: an account with a
+    factor on still gets a session that has proved nothing when the password alone
+    opened it, and the admin routes read that.
+    """
     record = AuthSession(
         user_id=user_id,
         expires_at=_now() + timedelta(minutes=get_settings().refresh_token_minutes),
+        mfa_verified_at=_now() if second_factor_proved else None,
     )
     session.add(record)
     session.flush()
@@ -39,6 +48,16 @@ def store_refresh(session: Session, session_id: uuid.UUID, refresh_token: str) -
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
     record.refresh_hash = hash_refresh(refresh_token)
     session.commit()
+
+
+def mark_verified(session: Session, session_id: uuid.UUID) -> None:
+    """Record that this session has just proved a second factor."""
+    record = session.get(AuthSession, session_id)
+    if record is None:
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
+    if record.mfa_verified_at is None:
+        record.mfa_verified_at = _now()
+        session.commit()
 
 
 def live(session: Session, session_id: uuid.UUID) -> AuthSession | None:

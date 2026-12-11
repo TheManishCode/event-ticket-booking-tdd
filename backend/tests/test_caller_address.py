@@ -80,18 +80,30 @@ def test_the_budget_that_protects_a_person_is_per_address_written_to(
     assert _reset(client, CALLER_B, "someone@example.com").status_code == 202
 
 
-def test_sign_up_has_a_budget_per_address_written_to(client: TestClient, behind_a_proxy) -> None:
+def test_sign_up_is_budgeted_per_caller_and_never_per_address(
+    client: TestClient, behind_a_proxy
+) -> None:
+    """A per-address budget here is an oracle: 429 for one address, 201 for another.
+
+    Five tries at one address from one caller, then the same address from a second
+    caller, which must be answered like any other sign-up. What protects the
+    endpoint is the caller's own budget.
+    """
     for _ in range(5):
-        client.post(
-            "/api/auth/register",
-            json={"email": "asha@example.com", "password": "correct horse battery"},
-            headers={"X-Forwarded-For": f"{CALLER_A}"},
+        assert (
+            client.post(
+                "/api/auth/register",
+                json={"email": "asha@example.com", "password": "correct horse battery"},
+                headers={"X-Forwarded-For": f"{CALLER_A}"},
+            ).status_code
+            == 201
         )
 
-    refused = client.post(
+    from_a_second_caller = client.post(
         "/api/auth/register",
         json={"email": "asha@example.com", "password": "correct horse battery"},
         headers={"X-Forwarded-For": CALLER_B},
     )
 
-    assert refused.status_code == 429
+    assert from_a_second_caller.status_code == 201
+    assert from_a_second_caller.json() == {"status": "accepted"}

@@ -14,6 +14,7 @@ from app.core import rate_limit
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models.user import ROLE_ADMIN, User
+from tests.second_factor import enrol as _second_factor
 
 
 @pytest.fixture
@@ -72,6 +73,7 @@ def test_redeeming_a_ticket_link_is_limited_too(client: TestClient, clock, db_se
     token = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     event = client.post(
         "/api/events",
         headers={"Authorization": f"Bearer {token}"},
@@ -89,6 +91,7 @@ def test_redeeming_a_ticket_link_is_limited_too(client: TestClient, clock, db_se
     user_token = client.post(
         "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     booking = client.post(
         f"/api/events/{event['id']}/book",
         headers={"Authorization": f"Bearer {user_token}"},

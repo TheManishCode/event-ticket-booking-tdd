@@ -19,6 +19,7 @@ from app.models.change_log import ChangeLog
 from app.models.event import Event
 from app.models.user import ROLE_ADMIN, User
 from tests.invariants import assert_seats_add_up
+from tests.second_factor import enrol as _second_factor
 
 PASSWORD = "correct horse battery"
 
@@ -55,7 +56,9 @@ def admin_headers(client: TestClient, db_session: Session) -> dict:
         "/api/auth/login",
         json={"email": "actions-admin@example.com", "password": "admin password phrase"},
     ).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}"}
+    _second_factor(client, headers)
+    return headers
 
 
 def buyer_headers(client: TestClient, email: str = "actions-buyer@example.com") -> dict:

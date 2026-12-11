@@ -18,6 +18,7 @@ from app.core.security import hash_password
 from app.models.hold import Hold
 from app.models.user import ROLE_ADMIN, User
 from app.services import hold_service
+from tests.second_factor import enrol as _second_factor
 
 
 def make_event(client: TestClient, admin_headers: dict, seats: int = 10, price: str = "500.00") -> dict:
@@ -50,6 +51,7 @@ def admin_headers(client: TestClient, db_session: Session) -> dict:
         "/api/auth/login",
         json={"email": "capacity-admin@example.com", "password": "admin password phrase"},
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return {"Authorization": f"Bearer {token}"}
 
 

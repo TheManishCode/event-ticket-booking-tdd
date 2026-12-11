@@ -166,7 +166,43 @@ def _as_uuid(value: str) -> uuid.UUID:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
 
 
-def require_admin(user: User = Depends(get_current_user)) -> User:
+def get_current_session_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> uuid.UUID:
+    """The session the caller's access token names, after the same checks."""
+    if credentials is None:
+        raise AppError("AUTHENTICATION_REQUIRED", "Sign in to continue.", 401)
+    payload = decode_token(credentials.credentials, expected_type=TOKEN_TYPE_ACCESS)
+    return _as_uuid(payload.get("sid"))
+
+
+_ADMIN_NEEDS_A_SECOND_FACTOR = (
+    "MFA_REQUIRED_FOR_ADMIN",
+    "An administrator account signs in with a second factor. Turn one on, or sign "
+    "in with the one you have, and try again.",
+)
+
+
+def require_admin(
+    user: User = Depends(get_current_user),
+    session_id: uuid.UUID = Depends(get_current_session_id),
+    session: Session = Depends(get_session),
+) -> User:
+    """An administrator, on a session that proved a second factor.
+
+    The role alone is not enough and neither is the account's flag: what this
+    checks is that the account has a second factor on and that the session making
+    the request passed it. A password alone, however privileged the account, opens
+    a session that can read and change its own account but nothing an
+    administrator can do.
+    """
     if user.role != ROLE_ADMIN:
         raise AppError("FORBIDDEN", "This action needs an administrator account.", 403)
+    if user.mfa_enabled_at is None:
+        raise AppError(*_ADMIN_NEEDS_A_SECOND_FACTOR, 403)
+    from app.services import session_service
+
+    record = session_service.live(session, session_id)
+    if record is None or record.mfa_verified_at is None:
+        raise AppError(*_ADMIN_NEEDS_A_SECOND_FACTOR, 403)
     return user

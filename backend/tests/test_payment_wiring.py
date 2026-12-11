@@ -13,6 +13,7 @@ from app.models.booking import Booking
 from app.models.hold import STATUS_HELD, Hold
 from app.models.user import ROLE_ADMIN, User
 from app.services import hold_service, payments
+from tests.second_factor import enrol as _second_factor
 
 
 class SlowGateway(payments.RecordingGateway):
@@ -54,6 +55,7 @@ def admin(client: TestClient, db_session) -> dict:
     token = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return {"Authorization": f"Bearer {token}"}
 
 

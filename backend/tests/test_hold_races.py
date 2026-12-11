@@ -16,6 +16,7 @@ from sqlalchemy import func, select, text
 
 from app.models.booking import Booking
 from app.models.hold import Hold
+from tests.second_factor import enrol as _second_factor
 
 ROUNDS = 5
 PARALLEL = 20
@@ -53,6 +54,9 @@ def admin_token(client: TestClient) -> str:
     session.execute(text("UPDATE users SET role = 'admin' WHERE email = 'holds-admin@example.com'"))
     session.commit()
     session.close()
+    # Promoted after signing in, so this session proved no second factor yet. The
+    # admin routes read that, so enrol one for this session, as a real admin would.
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return token
 
 
@@ -176,6 +180,7 @@ def test_an_expired_hold_returns_its_seats_on_a_read_alone(client: TestClient, d
         "/api/auth/login",
         json={"email": "read-admin@example.com", "password": "admin password phrase"},
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {admin}"})
     buyer = buyer_token(client, "race-reader@example.com")
     headers = {"Authorization": f"Bearer {buyer}"}
     event_id = make_single_seat_event(client, admin)

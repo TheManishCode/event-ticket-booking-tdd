@@ -20,6 +20,7 @@ from app.core.errors import AppError
 from app.core.security import hash_password
 from app.models.user import ROLE_ADMIN, User
 from app.services import ticket_link_service
+from tests.second_factor import enrol as _second_factor
 
 
 def _key(seed: int) -> str:
@@ -50,6 +51,7 @@ def admin_headers(client: TestClient, db_session) -> dict:
     token = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
+    _second_factor(client, {"Authorization": f"Bearer {token}"})
     return {"Authorization": f"Bearer {token}"}
 
 

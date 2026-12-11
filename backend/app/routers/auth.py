@@ -20,6 +20,7 @@ from app.core.security import (
     create_mfa_challenge_token,
     create_refresh_token,
     decode_token,
+    get_current_session_id,
     get_current_user,
 )
 from app.core.shared_limits import (
@@ -125,9 +126,13 @@ def _token_response(session: Session, user: User, session_id: uuid.UUID, respons
     )
 
 
-def _new_session_response(session: Session, user: User, response: Response) -> TokenResponse:
+def _new_session_response(
+    session: Session, user: User, response: Response, *, second_factor_proved: bool = False
+) -> TokenResponse:
     """Open a session on sign-in and return tokens bound to it."""
-    record = session_service.start(session, user_id=user.id)
+    record = session_service.start(
+        session, user_id=user.id, second_factor_proved=second_factor_proved
+    )
     return _token_response(session, user, record.id, response)
 
 
@@ -492,10 +497,18 @@ def mfa_setup(
 def mfa_enable(
     payload: MfaConfirmRequest,
     user: User = Depends(get_current_user),
+    session_id: uuid.UUID = Depends(get_current_session_id),
     session: Session = Depends(get_session),
 ) -> MfaRecoveryCodesResponse:
-    """Turn it on, once a code proves the app holds the secret, and hand over the codes."""
+    """Turn it on, once a code proves the app holds the secret, and hand over the codes.
+
+    The session that enrolled has just proved the factor, so it is marked verified
+    here. Without that, an administrator who sets up their authenticator would
+    still be refused by the admin routes until they signed in again, and the way
+    back from the new rule would look like a lockout.
+    """
     codes = mfa_service.confirm_setup(session, user=user, code=payload.code)
+    session_service.mark_verified(session, session_id)
     return MfaRecoveryCodesResponse(recovery_codes=codes)
 
 
@@ -540,7 +553,9 @@ def mfa_challenge(
 ) -> TokenResponse:
     """Finish a sign-in that owed a second factor: app code or recovery code."""
     user = mfa_service.verify_challenge(session, token=payload.challenge_token, code=payload.code)
-    return _new_session_response(session, user, response)
+    # The code just proved the factor, so this session carries that fact and the
+    # admin routes can read it.
+    return _new_session_response(session, user, response, second_factor_proved=True)
 
 
 @router.get("/me", response_model=UserResponse)

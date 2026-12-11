@@ -33,3 +33,8 @@ class AuthSession(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When this session proved a second factor. Set only by the challenge endpoint
+    # and by enrolling one, never by a plain password sign-in: an administrator's
+    # rights hang off this column, so it has to mean "this session proved it",
+    # which is a fact about the session and not a flag on the account.
+    mfa_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -24,6 +24,7 @@ from app.core.rate_limit import (
     reset_email_limiter,
 )
 from app.main import create_app
+from tests.second_factor import enrol as _second_factor
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
@@ -167,7 +168,11 @@ def admin_headers(client: TestClient, db_session) -> dict:
     token = client.post(
         "/api/auth/login", json={"email": "admin@example.com", "password": "admin password phrase"}
     ).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}"}
+    # The admin routes need a session that proved a second factor, so enrol one and
+    # keep the session that did it: the same road a real administrator walks.
+    _second_factor(client, headers)
+    return headers
 
 
 @pytest.fixture
