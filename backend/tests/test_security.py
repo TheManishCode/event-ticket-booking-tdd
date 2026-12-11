@@ -197,7 +197,7 @@ def test_repeated_failures_against_one_account_add_a_delay(monkeypatch) -> None:
     pauses: list[float] = []
     monkeypatch.setattr(auth_router, "_pause", pauses.append)
     account_backoff.reset()
-    key = "login:email:someone@example.com"
+    key = "someone@example.com"
 
     delays = [account_backoff.record_failure(key) for _ in range(9)]
 

@@ -6,6 +6,11 @@ requests are refused and some are not, for the same caller, in the same minute.
 These counters live in a table instead, and the check and the record happen under
 one lock for the key, so two requests arriving together cannot both take the last
 place in the window.
+
+The table is a sliding window and not a history: each hit prunes the rows older
+than its own window, so it cannot answer "how many requests in total". That is
+the right shape for a limiter and it is why nothing should be built on it that
+wants a count over time.
 """
 
 from collections.abc import Callable
@@ -23,6 +28,21 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# The counter table's key column is a varchar(255), and the value part can come
+# from a request path, where a redeem link carries a token. A key is stored as
+# `name:value` when that fits and as `name:sha256:<digest>` when it does not, so
+# the common case stays readable in the table and an unbounded input cannot
+# overflow the column. The name carries the prefix; nothing else adds one.
+KEY_LIMIT = 240
+
+
+def _stored_key(name: str, key: str) -> str:
+    stored = f"{name}:{key}"
+    if len(stored) <= KEY_LIMIT:
+        return stored
+    return f"{name}:sha256:{sha256(key.encode('utf-8')).hexdigest()}"
+
+
 class SharedSlidingWindow:
     """A budget of `limit` requests per `seconds`, counted where every process sees it."""
 
@@ -38,13 +58,7 @@ class SharedSlidingWindow:
         self._limit = limit
 
     def _lock_key(self, key: str) -> str:
-        """A fixed-width key, so a long path or token cannot overflow the column.
-
-        The key can be built from a request path, and a ticket link carries a
-        token in its path: a plain `name:key` was longer than the column and the
-        insert failed on the one endpoint whose path is a secret.
-        """
-        return f"{self.name}:{sha256(key.encode('utf-8')).hexdigest()}"
+        return _stored_key(self.name, key)
 
     def spent(self, session: Session, key: str) -> int:
         """How many requests this key has spent in the window, for the log line."""
@@ -109,8 +123,7 @@ class SharedFailureCount:
         self._limit = limit
 
     def _lock_key(self, key: str) -> str:
-        """A fixed-width key, so a long path or token cannot overflow the column."""
-        return f"{self.name}:{sha256(key.encode('utf-8')).hexdigest()}"
+        return _stored_key(self.name, key)
 
     def _count(self, session: Session, key: str) -> int:
         since = _now() - timedelta(seconds=float(self._seconds()))

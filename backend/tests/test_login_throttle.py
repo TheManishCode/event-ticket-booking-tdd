@@ -97,7 +97,7 @@ def test_the_account_itself_is_never_a_refusal_key(client: TestClient, db_sessio
     for _ in range(12):
         attempt(client, "asha@example.com", WRONG, ip="203.0.113.13")
 
-    assert login_account_failures.failures(db_session, "login:email:asha@example.com") > 0
+    assert login_account_failures.failures(db_session, "asha@example.com") > 0
     # No refusal bucket exists for the account at all: the count only drives a delay.
-    assert login_account_failures.retry_after(db_session, "login:email:asha@example.com") == 0
-    assert login_address_failures.retry_after(db_session, "login:ip:203.0.113.13") == 0  # 12 of 50
+    assert login_account_failures.retry_after(db_session, "asha@example.com") == 0
+    assert login_address_failures.retry_after(db_session, "203.0.113.13") == 0  # 12 of 50

@@ -220,10 +220,15 @@ def _forwarded(request: Request) -> str:
     return request.headers.get("x-forwarded-for", "")
 
 
-def _address_keys(prefix: str, request: Request) -> list[str]:
-    """Meter keys for this caller's network, or none when the network is unknowable."""
+def _address_keys(request: Request) -> list[str]:
+    """Meter keys for this caller's network, or none when the network is unknowable.
+
+    The value is the bare address: the window's own name is the prefix, and
+    prefixing here as well stored `reset:ip:reset:ip:...`, which counts correctly
+    and reads like a bug.
+    """
     address = _client_ip(request)
-    return [f"{prefix}:ip:{address}"] if address else []
+    return [address] if address else []
 
 
 def _pad_response(started: float) -> None:
@@ -244,8 +249,8 @@ def _pad_response(started: float) -> None:
 def register(
     payload: RegisterRequest, request: Request, session: Session = Depends(get_session)
 ) -> UserResponse:
-    address_keys = _address_keys("register", request)
-    email_keys = [f"register:email:{payload.email.strip().lower()}"]
+    address_keys = _address_keys(request)
+    email_keys = [payload.email.strip().lower()]
     _spend(auth_caller_window, session, address_keys)
     _spend(register_address_window, session, email_keys)
     user = auth_service.register(session, email=payload.email, password=payload.password)
@@ -273,14 +278,14 @@ def login(
     # A request with no derivable address is metered against one shared budget,
     # not let through: it is still a request, and a free pass for whoever cannot
     # be attributed is the hole this closes.
-    address_key = f"login:ip:{address}" if address else f"login:ip:{UNATTRIBUTED}"
+    address_key = address or UNATTRIBUTED
     logging.getLogger("app.auth").info(
         "login_metered caller=%s peer=%s header=%s",
-        address_key,
+        f"{login_address_failures.name}:{address_key}",
         _peer(request),
         _forwarded(request),
     )
-    account_key = f"login:email:{payload.email.lower()}"
+    account_key = payload.email.lower()
     try:
         user = auth_service.authenticate(session, email=payload.email, password=payload.password)
     except AppError:
@@ -319,7 +324,7 @@ def refresh(
     device next refreshes; after that the copy is a replay, and a replay ends the
     session rather than handing the thief a fresh pair.
     """
-    address_keys = _address_keys("refresh", request)
+    address_keys = _address_keys(request)
     _spend(refresh_caller_window, session, address_keys)
     presented = _refresh_token_from(request, payload)
     if not presented:
@@ -403,12 +408,12 @@ def request_password_reset(
     used to find out who does, and the owner is the only one told.
     """
     started = _clock()
-    address_keys = _address_keys("reset", request)
+    address_keys = _address_keys(request)
     # The budget that protects the person is the one keyed on the address being
     # written to: three messages in fifteen minutes, whether they come from one
     # network or twenty. What it really bounds is how many live links exist for
     # one person at a time, which is why it stays even when mail is wired up.
-    email_keys = [f"reset:email:{payload.email.strip().lower()}"]
+    email_keys = [payload.email.strip().lower()]
     # Both budgets are counted in the database, not in this process: a host that
     # runs two processes must not hand out two budgets, and a dictionary does.
     if address_keys:
@@ -417,7 +422,7 @@ def request_password_reset(
         # No caller address to meter: one shared budget with a much larger limit,
         # rather than no budget at all. A request nobody can attribute is still a
         # request, and a free pass for it is the hole this closes.
-        address_keys = [f"reset:ip:{UNATTRIBUTED}"]
+        address_keys = [UNATTRIBUTED]
         caller_spent = _spend(reset_unattributed_window, session, address_keys)
     address_spent = _spend(reset_email_window, session, email_keys)
     # The raw peer, the raw header and the key settled on, all three: without the
@@ -425,7 +430,7 @@ def request_password_reset(
     # key changes between requests looks like a working limit.
     logging.getLogger("app.auth").info(
         "reset_metered caller=%s peer=%s header=%s caller_spent=%s address_spent=%s",
-        address_keys[0],
+        f"reset:ip:{address_keys[0]}",
         _peer(request),
         _forwarded(request),
         caller_spent,

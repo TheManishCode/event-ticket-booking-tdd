@@ -7,6 +7,8 @@ reproduces the live shape instead, and each one fails on the build that was
 deployed.
 """
 
+import hashlib
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
@@ -16,6 +18,7 @@ from app.core import rate_limit, shared_limits
 from app.core.db import get_session
 from app.main import create_app
 from app.models.password_reset import PasswordReset
+from app.models.rate_limit_hit import RateLimitHit
 from app.models.user import User
 from tests.counter_survival import assert_the_count_survives
 
@@ -215,3 +218,24 @@ def test_a_ticket_link_longer_than_the_column_is_still_metered(live_client, engi
     assert_the_count_survives(
         engine, lambda: live_client.get("/api/tickets/" + "a" * 400), rows=1
     )
+
+
+def test_the_stored_key_is_exactly_one_prefix_and_the_value(db_session) -> None:
+    """Read the key as text, not just as a value compared to itself.
+
+    The window's name is the prefix. When the callers prefixed as well, the row
+    read `reset:ip:reset:ip:64.70.115.161`: counting was unaffected, because the
+    doubling was consistent, but the table looked like a bug and the next person
+    to "fix" it in one place would have split one caller into two buckets.
+    """
+    assert shared_limits.reset_caller_window.hit(db_session, "64.70.115.161") == 0
+    assert db_session.scalars(select(RateLimitHit.key)).all() == ["reset:ip:64.70.115.161"]
+
+
+def test_a_value_too_long_for_the_column_is_stored_as_its_hash(db_session) -> None:
+    """A redeem path carries a token, so the value is unbounded and the column is not."""
+    value = "/api/tickets/" + "a" * 400 + ":203.0.113.9"
+    assert shared_limits.public_window.hit(db_session, value) == 0
+    key = db_session.scalars(select(RateLimitHit.key)).one()
+    assert key == "public:sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+    assert len(key) < 255
