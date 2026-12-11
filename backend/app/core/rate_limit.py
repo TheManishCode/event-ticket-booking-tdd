@@ -1,10 +1,24 @@
 """A small in-process sliding-window limiter for authentication attempts.
 
+The shape is deliberate. Each key holds a deque of the moments its attempts
+happened, and an attempt is allowed only if the deque holds fewer than the limit
+inside the window; the oldest moments fall out as the window slides, so there is
+no fixed-window edge where a caller gets two budgets back to back. The clock is
+injectable, which is how the tests move time without sleeping.
+
+What a key is matters more than the algorithm. Sign-in failures are metered by
+client address and by email address, because either one alone is a hole: by
+address alone lets a botnet spend one attempt each, and by email alone lets one
+attacker lock every account they can name. The address comes from the real
+caller, not from a header a client can set: a forwarding header is believed only
+when the hop that wrote it is a published edge, and a peer that is neither our
+proxy nor an edge is metered as itself.
+
 Single-process state is enough for one container and keeps the kata dependency
 free. A deployment with more than one API process needs a shared store, which is
-recorded in docs/improvements.md rather than half-built here.
+recorded in docs/improvements.md rather than half-built here; two containers
+currently double every budget.
 """
-
 import ipaddress
 import logging
 import threading
