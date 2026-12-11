@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app.core.reaper import HoldReaper
+from app.core.reaper import Reaper
 from app.core.security import hash_password
 from app.models.event import Event
 from app.models.hold import Hold
@@ -33,7 +33,7 @@ def arrange(engine) -> tuple[uuid.UUID, uuid.UUID]:
     session.flush()
     event = Event(
         event_code="REAP-1",
-        name="Reaper Kata",
+        name="HoldReaper Kata",
         venue="Bengaluru",
         category="concert",
         starts_at=datetime.now(timezone.utc) + timedelta(days=4),
@@ -72,7 +72,7 @@ def test_the_scheduler_returns_a_seat_nobody_asked_about(engine) -> None:
     event_id, _ = arrange(engine)
     assert seats(engine, event_id) == 0
 
-    reaper = HoldReaper(interval_seconds=60, session_factory=sessionmaker(bind=engine, future=True))
+    reaper = Reaper(interval_seconds=60, session_factory=sessionmaker(bind=engine, future=True))
     assert reaper.run_once() == 1
 
     assert seats(engine, event_id) == 1
@@ -80,7 +80,7 @@ def test_the_scheduler_returns_a_seat_nobody_asked_about(engine) -> None:
 
 def test_the_background_thread_ticks_without_a_read(engine) -> None:
     event_id, _ = arrange(engine)
-    reaper = HoldReaper(interval_seconds=0.2, session_factory=sessionmaker(bind=engine, future=True))
+    reaper = Reaper(interval_seconds=0.2, session_factory=sessionmaker(bind=engine, future=True))
     reaper.start()
     try:
         deadline = time.monotonic() + 10
@@ -97,11 +97,61 @@ def test_running_it_twice_returns_the_seat_once(engine) -> None:
     event_id, _ = arrange(engine)
     factory = sessionmaker(bind=engine, future=True)
     first, second = (
-        HoldReaper(interval_seconds=60, session_factory=factory),
-        HoldReaper(interval_seconds=60, session_factory=factory),
+        Reaper(interval_seconds=60, session_factory=factory),
+        Reaper(interval_seconds=60, session_factory=factory),
     )
 
     assert first.run_once() == 1
     assert second.run_once() == 0
 
     assert seats(engine, event_id) == 1
+
+
+# --- the second pass: expired reset rows -----------------------------------
+
+
+def _reset_rows(engine) -> list:
+    from app.models.password_reset import PasswordReset
+
+    with sessionmaker(bind=engine, expire_on_commit=False, future=True)() as session:
+        return session.scalars(select(PasswordReset).order_by(PasswordReset.token_hash)).all()
+
+
+def _a_user_and_two_reset_rows(engine) -> None:
+    """One row that has expired and one that is still live, for the same person."""
+    from app.models.password_reset import PasswordReset
+    from app.models.user import User
+
+    factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    with factory() as session:
+        user = User(email="asha@example.com", password_hash=hash_password("correct horse battery"))
+        session.add(user)
+        session.commit()
+        now = datetime.now(timezone.utc)
+        session.add_all(
+            [
+                PasswordReset(user_id=user.id, token_hash="a" * 64, expires_at=now - timedelta(minutes=1)),
+                PasswordReset(user_id=user.id, token_hash="b" * 64, expires_at=now + timedelta(minutes=10)),
+            ]
+        )
+        session.commit()
+
+
+def test_a_tick_drops_expired_reset_rows(engine) -> None:
+    """Nothing on a read path touches this table, so the tick is its only home."""
+    _a_user_and_two_reset_rows(engine)
+
+    Reaper(interval_seconds=60, session_factory=sessionmaker(bind=engine, future=True)).run_once()
+
+    assert [row.token_hash for row in _reset_rows(engine)] == ["b" * 64]
+
+
+def test_a_tick_does_not_drop_a_reset_row_that_is_still_live(engine) -> None:
+    """A purge that is too eager is worse than one that is late."""
+    _a_user_and_two_reset_rows(engine)
+
+    Reaper(interval_seconds=60, session_factory=sessionmaker(bind=engine, future=True)).run_once()
+
+    live = [row for row in _reset_rows(engine) if row.token_hash == "b" * 64]
+    assert len(live) == 1
+    assert live[0].used_at is None

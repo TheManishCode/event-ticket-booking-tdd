@@ -12,7 +12,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.reaper import HoldReaper
+from app.core.reaper import Reaper
 
 
 class Recorder(logging.Handler):
@@ -179,7 +179,7 @@ def test_a_throttled_address_says_how_long_to_wait(
 def test_the_reaper_says_when_it_starts(engine, records: Recorder) -> None:
     from sqlalchemy.orm import sessionmaker
 
-    reaper = HoldReaper(interval_seconds=30, session_factory=sessionmaker(bind=engine, future=True))
+    reaper = Reaper(interval_seconds=30, session_factory=sessionmaker(bind=engine, future=True))
     reaper.start()
     reaper.stop()
 

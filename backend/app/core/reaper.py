@@ -1,7 +1,12 @@
-"""A small in-process scheduler that returns the seats of holds that have run out.
+"""A small in-process scheduler with two passes, for two different reasons.
 
-Every read already reaps, so this is the backstop for a store nobody is looking
-at: an abandoned checkout on an event nobody visits still goes back on sale.
+Holds: every read already reaps, so this is the backstop for a store nobody is
+looking at. An abandoned checkout on an event nobody visits still goes back on
+sale.
+
+Reset rows: nothing on any read path touches them, so this is their only home on
+a host where traffic stops. Minting purges too, which keeps a busy table flat,
+but the row left by the last request for an address would otherwise sit for ever.
 
 Why in-process rather than a worker or a cron job: this host charges for anything
 that is not a web service, and a paid worker for a backstop the read path already
@@ -18,15 +23,15 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session_factory
-from app.services import hold_service
+from app.services import hold_service, password_reset_service
 
 logger = logging.getLogger(__name__)
 
 SessionFactory = Callable[[], Session]
 
 
-class HoldReaper:
-    """Run one reap now, or run it every `interval_seconds` on a daemon thread."""
+class Reaper:
+    """Run one sweep now, or run it every `interval_seconds` on a daemon thread."""
 
     def __init__(
         self,
@@ -40,12 +45,25 @@ class HoldReaper:
         self._thread: threading.Thread | None = None
 
     def run_once(self) -> int:
-        """Expire every hold whose time is up. Idempotent, so overlap is harmless."""
+        """Run both passes. Idempotent, so overlap is harmless.
+
+        One session per pass, because a failure in one must not leave the other
+        with a broken transaction to work in. Returns the holds returned to sale,
+        which is what the caller logs; the purge reports itself when it removes
+        anything.
+        """
+        returned = self._pass("hold", hold_service.reap_expired)
+        purged = self._pass("reset", password_reset_service.purge_expired)
+        if purged:
+            logger.info("reaper_pass purged_reset_rows=%s", purged)
+        return returned
+
+    def _pass(self, name: str, work: Callable[[Session], int]) -> int:
         session = self._session_factory()
         try:
-            return hold_service.reap_expired(session)
+            return work(session)
         except Exception:  # noqa: BLE001 - a backstop must not take the app down
-            logger.exception("hold reaper pass failed")
+            logger.exception("%s reaper pass failed", name)
             return 0
         finally:
             session.close()

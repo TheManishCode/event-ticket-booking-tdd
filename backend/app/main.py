@@ -21,7 +21,7 @@ from app.core.errors import (
 )
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import configure_logging
-from app.core.reaper import HoldReaper
+from app.core.reaper import Reaper
 from app.routers import admin, ask, auth, bookings, events, holds, ticket_links
 
 
@@ -125,7 +125,7 @@ def create_app() -> FastAPI:
     # The schema is a map of every route and payload, so it is served only in
     # development: outside it /docs, /redoc and /openapi.json do not exist.
     docs = settings.docs_enabled
-    reaper = HoldReaper(interval_seconds=settings.reaper_interval_seconds)
+    reaper = Reaper(interval_seconds=settings.reaper_interval_seconds)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
