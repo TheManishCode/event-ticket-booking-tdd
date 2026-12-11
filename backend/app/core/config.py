@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # and no script on the page can read it. The cookie is scoped to the auth
     # paths and is only ever read by refresh and logout.
     refresh_cookie_name: str = "refresh_token"
+    # The largest request body this API will read. Every real payload is a few
+    # kilobytes; anything past this is not a customer, it is a bill.
+    max_request_body_bytes: int = 262144
     # SameSite=Lax is the right answer for a single origin. "none" is only for a
     # split origin, and Safari blocks a third-party cookie outright, which would
     # sign an iPhone visitor out on every reload.

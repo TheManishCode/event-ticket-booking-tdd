@@ -23,7 +23,7 @@ from app.core.errors import (
     http_error_handler,
     validation_error_handler,
 )
-from app.core.http import SecurityHeadersMiddleware
+from app.core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import Reaper
 from app.routers import admin, ask, auth, bookings, events, holds, ticket_links
@@ -169,6 +169,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content=body)
 
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
