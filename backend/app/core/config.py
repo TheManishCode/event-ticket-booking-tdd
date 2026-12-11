@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     # How long a checkout hold lives. Ten minutes is long enough to type card
     # details and short enough that an abandoned cart returns the seats.
     hold_ttl_minutes: float = 10.0
+    # How long a hold is kept alive while a payment is being taken. Longer than a
+    # card authorisation takes, short enough that an abandoned checkout still
+    # returns the seats.
+    payment_window_minutes: float = 5.0
     # The in-process backstop that returns seats from holds nobody comes back to.
     # Reads reap too; this covers a store nobody is looking at. Off in tests.
     reaper_enabled: bool = True

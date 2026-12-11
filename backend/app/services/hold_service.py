@@ -25,13 +25,25 @@ from app.models.hold import (
     Hold,
 )
 from app.repositories import event_repository
-from app.services import ticket_limits
+from app.services import payments, ticket_limits
 
 logger = logging.getLogger("app.hold")
 
 
 def _ttl() -> timedelta:
     return timedelta(minutes=get_settings().hold_ttl_minutes)
+
+
+def _payment_window() -> timedelta:
+    """How long a hold is kept alive while a gateway is being asked for money.
+
+    A charge on a slow phone can easily outlast the hold that started it, and the
+    failure that follows is the worst one there is: the money is taken and the
+    seat has gone back to inventory. The hold is extended by this much before the
+    gateway is called, and it is the same `expires_at` the reaper already reads,
+    so there is no second notion of "mid-payment" to forget about.
+    """
+    return timedelta(minutes=get_settings().payment_window_minutes)
 
 
 def _seats_left_message(seats: int) -> str:
@@ -177,6 +189,35 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
         session.rollback()
         raise AppError("EVENT_PAST", "That event has already started.", 409)
 
+    # Keep the seats out of the reaper's reach for the length of the charge. This
+    # runs inside the transaction that already holds the row, so nothing can move
+    # the hold between the claim and the extension.
+    hold.expires_at = _now() + _payment_window()
+    session.flush()
+
+    amount = hold.unit_price * hold.tickets
+    payment = payments.charge(
+        payments.PaymentIntent(
+            idempotency_key=f"hold:{hold.id}",
+            amount=amount,
+            currency=payments.CURRENCY,
+            description=f"{hold.tickets} ticket(s) for {event.name}",
+        )
+    )
+    if payment.status == payments.STATUS_DECLINED:
+        # Nothing was charged, so nothing is owed: rolling back puts the hold back
+        # the way it was, seats still held, and the person can try another card
+        # without picking a seat again.
+        session.rollback()
+        logger.info("hold_confirm_refused hold_id=%s reason=payment_declined", hold_id)
+        reason = payment.reason or "the card was declined"
+        raise AppError(
+            "PAYMENT_DECLINED",
+            f"The card was declined: {reason}. Your seats are still held, so you can try "
+            "another card.",
+            402,
+        )
+
     booking = Booking(
         user_id=user_id,
         event_id=hold.event_id,
@@ -185,14 +226,26 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
         total_price=hold.unit_price * hold.tickets,
         status=STATUS_CONFIRMED,
         hold_id=hold.id,
+        payment_reference=payment.reference,
     )
     session.add(booking)
     try:
         session.flush()
     except IntegrityError:
         # The unique constraint on bookings.hold_id is the backstop: even if a
-        # code path is wrong later, one hold yields one booking.
+        # code path is wrong later, one hold yields one booking. If the charge
+        # already went through, the money has to come back in this same request:
+        # a booking that does not exist must never leave a payment behind it.
         session.rollback()
+        if payment.succeeded and payment.reference:
+            payments.refund(payment.reference, amount)
+            logger.error(
+                "payment_refunded_after_failed_booking hold_id=%s payment_reference=%s "
+                "amount=%s reason=booking_insert_failed",
+                hold_id,
+                payment.reference,
+                amount,
+            )
         raise AppError("HOLD_ALREADY_CONFIRMED", "That hold is already a booking.", 409) from None
 
     session.commit()

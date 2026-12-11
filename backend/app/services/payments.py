@@ -73,14 +73,18 @@ class RecordingGateway:
 
     def __init__(self, *, outcome: str = STATUS_SUCCEEDED) -> None:
         self.charges: list[PaymentIntent] = []
+        self.results: list[PaymentResult] = []
         self.refunds: list[tuple[str, Decimal]] = []
         self._outcome = outcome
 
     def charge(self, intent: PaymentIntent) -> PaymentResult:
         self.charges.append(intent)
         if self._outcome != STATUS_SUCCEEDED:
-            return PaymentResult(status=self._outcome, reason="the card was declined")
-        return PaymentResult(status=STATUS_SUCCEEDED, reference=f"test_{uuid.uuid4().hex[:12]}")
+            result = PaymentResult(status=self._outcome, reason="the card was declined")
+        else:
+            result = PaymentResult(status=STATUS_SUCCEEDED, reference=f"test_{uuid.uuid4().hex[:12]}")
+        self.results.append(result)
+        return result
 
     def refund(self, reference: str, amount: Decimal) -> RefundResult:
         self.refunds.append((reference, amount))
