@@ -174,7 +174,13 @@ def _owned_hold(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> 
     return hold
 
 
-def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tuple[Hold, Booking]:
+def confirm(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    hold_id: uuid.UUID,
+    payment_method: str | None = None,
+) -> tuple[Hold, Booking]:
     """Turn a hold into a booking, exactly once, whatever else is happening.
 
     The transition is one conditional UPDATE on the hold row, the same shape the
@@ -241,6 +247,7 @@ def confirm(session: Session, *, user_id: uuid.UUID, hold_id: uuid.UUID) -> tupl
             amount=amount,
             currency=payments.CURRENCY,
             description=f"{hold.tickets} ticket(s) for {event.name}",
+            payment_method=payment_method,
         )
     )
     if payment.status == payments.STATUS_DECLINED:

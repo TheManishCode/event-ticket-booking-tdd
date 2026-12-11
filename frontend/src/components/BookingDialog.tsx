@@ -9,6 +9,18 @@ interface Props {
   onBooked: (booking: Booking) => void
 }
 
+/**
+ * The cards the simulated provider knows, in the order the dialog offers them.
+ * The outcome is decided by the card, never at random, so a demo is repeatable
+ * and a screenshot means something.
+ */
+const DEMO_CARDS = [
+  { number: '4242424242424242', label: '4242 4242 4242 4242 — pays' },
+  { number: '4000000000000002', label: '4000 0000 0000 0002 — declined' },
+  { number: '4000000000009995', label: '4000 0000 0000 9995 — no funds' },
+  { number: '4000000000000069', label: '4000 0000 0000 0069 — expired' },
+]
+
 /** Seconds left on a hold, floored at zero. */
 function secondsLeft(hold: Hold): number {
   return Math.max(0, Math.floor((new Date(hold.expires_at).getTime() - Date.now()) / 1000))
@@ -35,6 +47,9 @@ export function BookingDialog({ event, onClose, onBooked }: Props) {
   const [hold, setHold] = useState<Hold | null>(null)
   const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
+  // Which demo card the buyer picked. The provider is simulated, so the choice
+  // decides the outcome and nothing else: no number is typed, nothing is sent.
+  const [card, setCard] = useState(DEMO_CARDS[0].number)
   const [error, setError] = useState<string | null>(null)
   const ticketsInput = useRef<HTMLInputElement>(null)
   const confirmButton = useRef<HTMLButtonElement>(null)
@@ -124,7 +139,7 @@ export function BookingDialog({ event, onClose, onBooked }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const booking = await api.confirmHold(hold.id)
+      const booking = await api.confirmHold(hold.id, card)
       onBooked(booking)
       onClose()
     } catch (err) {
@@ -219,6 +234,28 @@ export function BookingDialog({ event, onClose, onBooked }: Props) {
             </div>
           ) : (
             <>
+              <div className="mt-4 rounded-lg border border-dashed border-line-strong px-3 py-2">
+                <label className="block text-sm">
+                  <span className="font-medium text-ink">Payment</span>
+                  <span className="text-muted"> · simulated, no money moves</span>
+                  <select
+                    value={card}
+                    onChange={(changeEvent) => setCard(changeEvent.target.value)}
+                    className="mt-1 w-full rounded-lg border border-line px-2 py-1 text-sm"
+                    data-testid="demo-card"
+                  >
+                    {DEMO_CARDS.map((option) => (
+                      <option key={option.number} value={option.number}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="mt-1 text-xs text-muted">
+                  This demo has no payment provider. Nothing is charged and no card details are
+                  collected; the card you pick decides the outcome so a decline can be seen.
+                </p>
+              </div>
               <dl className="mt-4 divide-y divide-line rounded-lg border border-line">
                 <div className="flex justify-between px-3 py-2 text-sm">
                   <dt className="text-muted">Seats</dt>

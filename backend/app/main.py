@@ -26,7 +26,8 @@ from app.core.errors import (
 from app.core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import Reaper
-from app.routers import admin, ask, auth, bookings, events, holds, ticket_links
+from app.routers import admin, ask, auth, bookings, events, holds, payments as payment_routes, ticket_links
+from app.services import payments as payment_service
 
 
 def _check_seat_arithmetic() -> None:
@@ -186,6 +187,10 @@ def create_app() -> FastAPI:
     app.include_router(ticket_links.router)
     app.include_router(ask.router)
     app.include_router(admin.router)
+    app.include_router(payment_routes.router)
+    # Install the provider this environment asks for. "none" leaves the seam
+    # empty, and a booking then says plainly that nothing was charged.
+    payment_service.set_gateway(payment_service.gateway_from_settings())
     if settings.hold_enabled:
         app.include_router(holds.router)
 

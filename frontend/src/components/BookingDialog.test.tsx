@@ -69,10 +69,24 @@ describe('the checkout dialog', () => {
     await screen.findByTestId('hold-clock')
     await userEvent.click(screen.getByRole('button', { name: 'Confirm booking' }))
 
-    await waitFor(() => expect(api.confirmHold).toHaveBeenCalledWith('h1'))
+    // The card the buyer picked travels with the confirm: it is the demo
+    // provider's instrument, and it decides whether the charge succeeds.
+    await waitFor(() =>
+      expect(api.confirmHold).toHaveBeenCalledWith('h1', '4242424242424242'),
+    )
     expect(onBooked).toHaveBeenCalledWith(booking)
     // A confirmed hold is spent, so closing must not try to release it.
     expect(api.releaseHold).not.toHaveBeenCalled()
+  })
+
+  it('says the payment is simulated and offers the demo cards', async () => {
+    render(<BookingDialog event={event} onClose={() => {}} onBooked={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByTestId('hold-clock')
+
+    const cards = screen.getByTestId('demo-card')
+    expect(cards.textContent).toContain('declined')
+    expect(screen.getByText(/no money moves/i)).toBeTruthy()
   })
 
   it('puts the seats back when the customer closes the dialog', async () => {

@@ -22,5 +22,9 @@ class BookingResponse(BaseModel):
     status: str
     booked_at: datetime
     cancelled_at: datetime | None = None
+    # The provider's receipt for this booking, when something was charged. None
+    # means nothing was: the demo's unconfigured seam says so rather than
+    # pretending a payment happened.
+    payment_reference: str | None = None
 
     model_config = {"from_attributes": True}

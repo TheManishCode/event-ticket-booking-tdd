@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
+from app.core.config import get_settings
+
 STATUS_SUCCEEDED = "succeeded"
 STATUS_DECLINED = "declined"
 STATUS_SKIPPED = "skipped"
@@ -40,6 +42,10 @@ class PaymentIntent:
     amount: Decimal
     currency: str
     description: str
+    # What to charge, in the provider's own terms: a card token from its client
+    # SDK, never a card number. None means "the provider's default instrument",
+    # which is what the demo's simulated gateway reads as its happy-path card.
+    payment_method: str | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,23 @@ def set_gateway(gateway: Gateway | None) -> None:
     """Install a gateway. Tests use this; a real provider plugs in the same way."""
     global _gateway
     _gateway = gateway
+
+
+def gateway_from_settings() -> Gateway | None:
+    """The provider this environment asks for, or None when it asks for nothing.
+
+    Imported here rather than at the top of the module because the simulated
+    provider imports this one for the shared types: a module-level import would
+    be a cycle.
+    """
+    provider = get_settings().payment_provider.strip().lower()
+    if provider in ("", "none"):
+        return None
+    if provider == "simulated":
+        from app.services.payments_simulated import SimulatedGateway
+
+        return SimulatedGateway()
+    raise RuntimeError(f"payment_provider={provider!r} is not a provider this app knows")
 
 
 def charge(intent: PaymentIntent) -> PaymentResult:

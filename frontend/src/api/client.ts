@@ -162,8 +162,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ tickets }),
     }),
-  confirmHold: (holdId: string) =>
-    request<import('./types').Booking>(`/api/holds/${holdId}/confirm`, { method: 'POST' }),
+  // The card token goes to the provider, never the card number. In this demo the
+  // provider is simulated, and the token is one of its demo cards.
+  confirmHold: (holdId: string, paymentMethod?: string) =>
+    request<import('./types').Booking>(`/api/holds/${holdId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(paymentMethod ? { payment_method: paymentMethod } : {}),
+    }),
   releaseHold: (holdId: string) =>
     request<import('./types').Hold>(`/api/holds/${holdId}/release`, { method: 'POST' }),
   myBookings: () => request<import('./types').Booking[]>('/api/bookings/me'),

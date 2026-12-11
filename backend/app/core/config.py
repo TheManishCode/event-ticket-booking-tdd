@@ -93,6 +93,15 @@ class Settings(BaseSettings):
     # card authorisation takes, short enough that an abandoned checkout still
     # returns the seats.
     payment_window_minutes: float = 5.0
+    # Which provider to charge through. "none" keeps the honest unconfigured
+    # behaviour: seats are free to hold and nothing is charged. "simulated" is
+    # the demo provider, which runs the real code path and moves no money.
+    payment_provider: str = "simulated"
+    # The key the simulated provider signs its webhooks with. This is not a
+    # credential and is in the repository on purpose: it protects an endpoint
+    # that moves no money, and a fresh clone should be able to run the whole
+    # loop. A real provider's secret belongs in the environment, never here.
+    payment_webhook_secret: str = "demo-webhook-not-a-secret"
     # The in-process backstop that returns seats from holds nobody comes back to.
     # Reads reap too; this covers a store nobody is looking at. Off in tests.
     reaper_enabled: bool = True

@@ -10,7 +10,7 @@ from app.core.rate_limit import booking_rate_limit
 from app.core.security import get_current_user
 from app.models.user import User
 from app.schemas.booking import BookingResponse
-from app.schemas.hold import HoldRequest, HoldResponse
+from app.schemas.hold import ConfirmRequest, HoldRequest, HoldResponse
 from app.services import hold_service
 
 router = APIRouter(tags=["holds"])
@@ -49,10 +49,16 @@ def confirm_hold(
     hold_id: uuid.UUID,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
+    payload: ConfirmRequest | None = None,
     _: None = Depends(booking_rate_limit),
 ) -> BookingResponse:
     """Turn the hold into a booking. The response is the booking, like POST /book."""
-    _, booking = hold_service.confirm(session, user_id=user.id, hold_id=hold_id)
+    _, booking = hold_service.confirm(
+        session,
+        user_id=user.id,
+        hold_id=hold_id,
+        payment_method=payload.payment_method if payload else None,
+    )
     return BookingResponse.model_validate(booking)
 
 

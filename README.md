@@ -337,6 +337,52 @@ is enforced on every hold endpoint and swept by `python -m scripts.reap_holds`.
 The reasoning, the cost and when I would run it are in
 [`docs/design-notes.md`](docs/design-notes.md).
 
+## Payments: a simulated provider, on purpose
+
+There is no live gateway here, and that is a decision rather than an omission.
+Taking real money needs a merchant account in the owner's name, and in India
+Stripe is invite-only while Razorpay needs KYC and business documents before live
+mode. None of that belongs in a public demo, so the app runs a simulated provider
+behind the same seam a real one would use.
+
+`PAYMENT_PROVIDER=simulated` (the default) installs it; `PAYMENT_PROVIDER=none`
+leaves the seam empty, and a booking then carries no payment reference and says
+plainly that nothing was charged. The code path is the real one either way: the
+charge is a separate step after the hold, it can be declined, and a decline
+leaves the seats held so the buyer can try another card.
+
+The outcome is decided by the card, never at random, so a demo is repeatable:
+
+| card | what happens |
+| --- | --- |
+| 4242 4242 4242 4242 | pays |
+| 4000 0000 0000 0002 | declined |
+| 4000 0000 0000 9995 | not enough funds |
+| 4000 0000 0000 0069 | expired |
+
+Every reference it returns is stamped `SIMULATED-`, so nothing downstream can
+mistake a demo charge for money, and the checkout dialog says so on the page.
+
+A payment is not finished when the charge returns; a provider also calls back.
+`POST /api/payments/webhook` verifies an HMAC-SHA256 signature over the raw body
+in the `X-Simulated-Signature` header (`t=<unix>,v1=<hex>`, the same shape Stripe
+uses), rejects anything older than five minutes, and keys each event on the
+provider's own id so a retry is a no-op. To drive the whole loop locally:
+
+```bash
+cd backend
+python -m app.scripts.send_simulated_webhook --booking <booking-id> --repeat
+```
+
+The signing key is `PAYMENT_WEBHOOK_SECRET`, which defaults to a demo value
+because it protects an endpoint that moves no money. A real provider's secret
+belongs in the environment, never in the repository.
+
+What changes when a real provider is used: one adapter implementing `charge` and
+`refund` behind the same `Gateway` protocol in `app/services/payments.py`, keys in
+the environment, and the webhook route pointed at the provider's signing scheme.
+Nothing on the booking path changes.
+
 ## Asking the app a question
 
 `POST /api/ask` answers questions about the written policies and the event
