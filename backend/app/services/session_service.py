@@ -103,6 +103,21 @@ def revoke_all_for_user(session: Session, *, user_id: uuid.UUID) -> int:
     return len(rows)
 
 
+def revoke_others(session: Session, *, user_id: uuid.UUID, keep_session_id: uuid.UUID) -> int:
+    """End every session on the account except this one, and say how many ended."""
+    now = _now()
+    ended = 0
+    for record in session.scalars(
+        select(AuthSession).where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+    ):
+        if record.id == keep_session_id:
+            continue
+        record.revoked_at = now
+        ended += 1
+    session.commit()
+    return ended
+
+
 def revoke(session: Session, session_id: uuid.UUID) -> None:
     record = session.get(AuthSession, session_id)
     if record is not None and record.revoked_at is None:

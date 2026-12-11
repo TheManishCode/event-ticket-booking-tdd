@@ -9,7 +9,7 @@ from app.core.security import dummy_password_hash, hash_password, verify_passwor
 from app.core.shared_limits import register_address_window
 from app.models.user import User
 from app.repositories import user_repository
-from app.services import mail
+from app.services import mail, mfa_service
 
 _INVALID_CREDENTIALS = ("INVALID_CREDENTIALS", "Email or password is incorrect.")
 
@@ -68,6 +68,42 @@ def _tell_the_owner_someone_tried(session: Session, email: str) -> None:
             ),
         )
     )
+
+
+_WRONG_CURRENT_PASSWORD = (
+    "INVALID_CURRENT_PASSWORD",
+    "That is not the password this account signs in with.",
+)
+_FACTOR_OWED = (
+    "MFA_CODE_REQUIRED",
+    "This account signs in with a second factor, so a code from your authenticator "
+    "is needed to change the password.",
+)
+
+
+def change_password(
+    session: Session, *, user: User, current_password: str, new_password: str, code: str | None
+) -> None:
+    """Change the password of a signed-in account, without skipping the factor.
+
+    The old password is required, and so is a code whenever the account has a
+    second factor on: a stolen session must not be able to turn itself into a
+    permanent one by changing the password it does not know. The caller ends the
+    account's other sessions afterwards, which is the half that makes a stolen
+    session stop working.
+    """
+    if not verify_password(current_password, user.password_hash):
+        # Same expensive path as a success, so the timing does not say whether the
+        # current password was right.
+        hash_password(current_password)
+        raise AppError(*_WRONG_CURRENT_PASSWORD, 400)
+    if user.mfa_enabled_at is not None:
+        if not code:
+            raise AppError(*_FACTOR_OWED, 400)
+        mfa_service.verify_code_for(session, user=user, code=code)
+    user.password_hash = hash_password(new_password)
+    session.commit()
+    logging.getLogger("app.auth").info("password_changed user_id=%s", user.id)
 
 
 def authenticate(session: Session, *, email: str, password: str) -> User:

@@ -35,6 +35,7 @@ from app.core.shared_limits import (
 from app.models.user import User
 from app.repositories import user_repository
 from app.schemas.auth import (
+    ChangePasswordRequest,
     LoginRequest,
     LogoutRequest,
     MfaChallengeRequest,
@@ -587,6 +588,30 @@ def mfa_challenge(
     # The code just proved the factor, so this session carries that fact and the
     # admin routes can read it.
     return _new_session_response(session, user, response, second_factor_proved=True)
+
+
+@router.post("/change-password", status_code=204)
+def change_password(
+    payload: ChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    session_id: uuid.UUID = Depends(get_current_session_id),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Change the password, prove the second factor, and end every other session.
+
+    Ending the others is the point of doing this from a signed-in session rather
+    than a reset link: the session making the change keeps working, and every
+    session it was not made from stops, so a stolen one stops with them.
+    """
+    auth_service.change_password(
+        session,
+        user=user,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        code=payload.code,
+    )
+    session_service.revoke_others(session, user_id=user.id, keep_session_id=session_id)
+    return Response(status_code=204)
 
 
 @router.get("/me", response_model=UserResponse)

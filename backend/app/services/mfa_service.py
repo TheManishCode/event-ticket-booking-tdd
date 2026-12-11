@@ -215,6 +215,30 @@ def verify_challenge(session: Session, *, token: str, code: str) -> User:
     return user
 
 
+def verify_code_for(session: Session, *, user: User, code: str) -> None:
+    """Prove a code for a signed-in account, for a step that must not skip the factor.
+
+    Changing a password with the old password alone would let a stolen session turn
+    itself into a permanent one, so the code is required wherever the account has a
+    factor on. Same replay rule as the challenge endpoint: a code that has already
+    been used is not a code.
+    """
+    if user.mfa_enabled_at is None or not user.totp_secret:
+        raise AppError(*_BAD_CHALLENGE)
+    key = f"mfa:user:{user.id}"
+    counter = totp.matching_counter(user.totp_secret, code)
+    if counter is not None:
+        if _is_replay(user, counter):
+            _refuse_after_failure(key)
+            raise AppError(*_BAD_CHALLENGE)
+        user.totp_last_counter = counter
+        session.commit()
+    elif not _spend_recovery_code(session, user=user, code=code):
+        _refuse_after_failure(key)
+        raise AppError(*_BAD_CHALLENGE)
+    account_backoff.clear(key)
+
+
 def remaining_recovery_codes(session: Session, *, user: User) -> int:
     """How many codes are left, so a page can say the set is running out."""
     return sum(1 for row in _codes_of(session, user=user) if row.used_at is None)

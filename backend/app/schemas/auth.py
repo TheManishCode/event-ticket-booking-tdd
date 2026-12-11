@@ -70,6 +70,24 @@ class PasswordResetConfirm(BaseModel):
         return value
 
 
+class ChangePasswordRequest(BaseModel):
+    """The old password, the new one, and a code when the account has a factor."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(
+        min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH
+    )
+    code: str | None = Field(default=None, max_length=64)
+
+    @field_validator("new_password")
+    @classmethod
+    def _new_password_is_acceptable(cls, value: str) -> str:
+        refuse_if_common(value)
+        refuse_if_predictable(value)
+        refuse_if_breached(value)
+        return value
+
+
 class MfaSetupResponse(BaseModel):
     """The secret, and the same secret as a link an authenticator app can read."""
 
