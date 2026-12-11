@@ -15,6 +15,8 @@ from app.core.rate_limit import (
     address_failures,
     caller_address,
     login_limiter,
+    register_email_limiter,
+    reset_email_limiter,
 )
 from app.core.security import (
     TOKEN_TYPE_ACCESS,
@@ -60,8 +62,13 @@ def _throttled(wait_seconds: int) -> tuple[str, str]:
     return ("TOO_MANY_ATTEMPTS", f"Too many attempts. Try again in {wait_seconds} {unit}.")
 
 
-def _client_ip(request: Request) -> str:
-    """The calling address as the app sees it, through a trusted proxy if there is one."""
+def _client_ip(request: Request) -> str | None:
+    """The calling address as the app sees it, through a trusted proxy if there is one.
+
+    None when it genuinely cannot be known. Callers must treat that as "do not
+    meter this by network" rather than as a value: a placeholder would be one
+    bucket shared by every caller, which is a denial of service waiting to happen.
+    """
     return caller_address(request)
 
 
@@ -125,19 +132,61 @@ def _pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _guard(keys: list[str]) -> None:
-    retry_after = max(login_limiter.retry_after(key) for key in keys)
+def _sleep(seconds: float) -> None:
+    """The padding sleep. Separate from _pause so tests can tell them apart."""
+    time.sleep(seconds)
+
+
+def _clock() -> float:
+    """Monotonic time, behind a name a test can replace."""
+    return time.monotonic()
+
+
+def _guard(limiter, keys: list[str]) -> None:
+    """Refuse when one of these keys has spent its budget. No keys, no refusal."""
+    if not keys:
+        return
+    retry_after = max(limiter.retry_after(key) for key in keys)
     if retry_after:
         raise AppError(*_throttled(retry_after), 429, headers={"Retry-After": str(retry_after)})
+
+
+def _count(limiter, keys: list[str]) -> None:
+    """Spend one attempt against each key."""
+    for key in keys:
+        limiter.record_failure(key)
+
+
+def _address_keys(prefix: str, request: Request) -> list[str]:
+    """Meter keys for this caller's network, or none when the network is unknowable."""
+    address = _client_ip(request)
+    return [f"{prefix}:ip:{address}"] if address else []
+
+
+def _pad_response(started: float) -> None:
+    """Hold an answer until a fixed floor has passed.
+
+    Two paths that do different work take different times, and a stopwatch is a
+    cheap way to learn which one ran. The floor is well above either path's real
+    cost, so both answers leave at the same moment and the difference stops
+    being readable.
+    """
+    floor = get_settings().auth_response_floor_ms / 1000
+    remaining = floor - (_clock() - started)
+    if remaining > 0:
+        _sleep(remaining)
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
 def register(
     payload: RegisterRequest, request: Request, session: Session = Depends(get_session)
 ) -> UserResponse:
-    keys = [f"register:ip:{_client_ip(request)}"]
-    _guard(keys)
-    login_limiter.record_failure(keys[0])
+    address_keys = _address_keys("register", request)
+    email_keys = [f"register:email:{payload.email.strip().lower()}"]
+    _guard(login_limiter, address_keys)
+    _guard(register_email_limiter, email_keys)
+    _count(login_limiter, address_keys)
+    _count(register_email_limiter, email_keys)
     user = auth_service.register(session, email=payload.email, password=payload.password)
     return UserResponse.model_validate(user)
 
@@ -160,14 +209,18 @@ def login(
     for a shared office or campus network.
     """
     address = _client_ip(request)
-    address_key = f"login:ip:{address}"
+    # No address, no network budget: the account's own backoff still applies, and
+    # a shared key here would let one caller refuse everybody.
+    address_key = f"login:ip:{address}" if address else None
     account_key = f"login:email:{payload.email.lower()}"
     try:
         user = auth_service.authenticate(session, email=payload.email, password=payload.password)
     except AppError:
         delay = account_backoff.record_failure(account_key)
-        address_failures.record_failure(address_key)
-        wait = address_failures.retry_after(address_key)
+        wait = 0
+        if address_key:
+            address_failures.record_failure(address_key)
+            wait = address_failures.retry_after(address_key)
         if wait:
             logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
             raise AppError(*_throttled(wait), 429, headers={"Retry-After": str(wait)}) from None
@@ -175,7 +228,8 @@ def login(
             _pause(delay)
         raise
     account_backoff.clear(account_key)
-    address_failures.clear(address_key)
+    if address_key:
+        address_failures.clear(address_key)
     if user.mfa_enabled_at is not None:
         # The password was right, so there is nothing left to hide: the account
         # has a second factor, and this receipt can only be spent at the
@@ -198,9 +252,9 @@ def refresh(
     device next refreshes; after that the copy is a replay, and a replay ends the
     session rather than handing the thief a fresh pair.
     """
-    keys = [f"refresh:ip:{_client_ip(request)}"]
-    _guard(keys)
-    login_limiter.record_failure(keys[0])
+    address_keys = _address_keys("refresh", request)
+    _guard(login_limiter, address_keys)
+    _count(login_limiter, address_keys)
     presented = _refresh_token_from(request, payload)
     if not presented:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
@@ -282,10 +336,18 @@ def request_password_reset(
     Answers the same whether or not the address has an account, so this cannot be
     used to find out who does, and the owner is the only one told.
     """
-    keys = [f"reset:ip:{_client_ip(request)}"]
-    _guard(keys)
-    login_limiter.record_failure(keys[0])
+    started = _clock()
+    address_keys = _address_keys("reset", request)
+    # The budget that protects the person is the one keyed on the address being
+    # written to: three messages in fifteen minutes, whether they come from one
+    # network or twenty.
+    email_keys = [f"reset:email:{payload.email.strip().lower()}"]
+    _guard(login_limiter, address_keys)
+    _guard(reset_email_limiter, email_keys)
+    _count(login_limiter, address_keys)
+    _count(reset_email_limiter, email_keys)
     password_reset_service.request(session, email=payload.email)
+    _pad_response(started)
     return {"status": "accepted"}
 
 
@@ -293,7 +355,16 @@ def request_password_reset(
 def confirm_password_reset(
     payload: PasswordResetConfirm, session: Session = Depends(get_session)
 ) -> Response:
-    """Spend the link: the new password applies, and every session it opened ends."""
+    """Spend the link: the new password applies, and every session it opened ends.
+
+    Deliberately absent: anything that clears the second factor. Enrolment tells
+    a person that losing their phone and their recovery codes means no way back
+    into the account, and that sentence is only true while a password reset
+    cannot take the second factor off. A reset is reachable with the mailbox
+    alone, so clearing it here would make the mailbox a way around two-step
+    sign-in. Someone who has lost both needs an administrator, which is exactly
+    what the enrolment page promises.
+    """
     password_reset_service.confirm(session, token=payload.token, password=payload.password)
     return Response(status_code=204)
 

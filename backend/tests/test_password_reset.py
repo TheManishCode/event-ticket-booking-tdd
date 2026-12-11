@@ -28,6 +28,26 @@ def _token(mailbox) -> str:
     return body.split("token=")[1].split()[0]
 
 
+def test_both_answers_are_held_to_the_same_floor(client: TestClient, mailbox, monkeypatch) -> None:
+    """A stopwatch must not be able to tell the two paths apart."""
+    from app.core.config import get_settings
+    from app.routers import auth as auth_router
+
+    slept: list[float] = []
+    monkeypatch.setattr(auth_router, "_sleep", lambda seconds: slept.append(seconds))
+    # Two requests, each reading the clock once at the start and once when it pads.
+    ticks = iter([100.0, 100.05, 100.0, 100.30])
+    monkeypatch.setattr(auth_router, "_clock", lambda: next(ticks))
+    _registered(client)
+
+    client.post("/api/auth/password-reset/request", json={"email": "asha@example.com"})
+    client.post("/api/auth/password-reset/request", json={"email": "nobody@example.com"})
+
+    floor = get_settings().auth_response_floor_ms / 1000
+    assert slept[0] == pytest.approx(floor - 0.05)
+    assert slept[1] == pytest.approx(floor - 0.30)
+
+
 def test_an_unknown_address_gets_the_same_answer_and_no_mail(client: TestClient, mailbox) -> None:
     _registered(client)
     mailbox.sent.clear()

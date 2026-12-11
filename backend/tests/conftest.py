@@ -14,7 +14,15 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.db import Base, get_session
-from app.core.rate_limit import booking_limiter, login_limiter, public_limiter
+from app.core.rate_limit import (
+    account_backoff,
+    address_failures,
+    booking_limiter,
+    login_limiter,
+    public_limiter,
+    register_email_limiter,
+    reset_email_limiter,
+)
 from app.main import create_app
 
 
@@ -75,6 +83,10 @@ def no_login_pause(monkeypatch):
     from app.routers import auth as auth_router
 
     monkeypatch.setattr(auth_router, "_pause", lambda seconds: None)
+    # The response floor is a real sleep in production and a no-op here: a test
+    # that makes twenty reset requests would otherwise spend seven seconds in it.
+    # The floor's size is asserted directly in its own test.
+    monkeypatch.setattr(auth_router, "_sleep", lambda seconds: None)
 
 
 @pytest.fixture(autouse=True)
@@ -83,6 +95,10 @@ def clean_database(engine) -> Iterator[None]:
     login_limiter.reset()
     public_limiter.reset()
     booking_limiter.reset()
+    reset_email_limiter.reset()
+    register_email_limiter.reset()
+    address_failures.reset()
+    account_backoff.reset()
     yield
     tables = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
     if tables:

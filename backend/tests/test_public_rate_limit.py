@@ -107,12 +107,21 @@ def test_the_limit_is_counted_per_path_not_per_caller(client: TestClient, clock)
     assert client.get("/api/tickets/not-a-token").status_code == 400
 
 
+def _peer_is_a_proxy(monkeypatch) -> None:
+    """Trust the socket peer, as production does, and judge the hops normally."""
+    real = rate_limit.is_trusted_proxy
+    monkeypatch.setattr(
+        rate_limit, "is_trusted_proxy", lambda host: True if host == "testclient" else real(host)
+    )
+
+
 def test_the_caller_is_the_forwarded_client_when_a_trusted_proxy_is_in_front() -> None:
-    trusted = lambda host: True  # noqa: E731 - the peer is the proxy in this case
+    trusted = rate_limit.is_trusted_proxy  # the peer here is the proxy itself
     spoofed = "1.1.1.1, 203.0.113.9"
 
-    # The rightmost hop is the one the proxy appended, so a forged leftmost value
-    # cannot move a caller into someone else's budget.
+    # Walking in from the right skips the proxy's own hop and stops at the first
+    # address that is not a proxy, so a forged leftmost value cannot move a caller
+    # into someone else's budget.
     assert rate_limit.caller_key("10.0.0.5", spoofed, trusted=trusted) == "203.0.113.9"
     assert rate_limit.caller_key("10.0.0.5", "203.0.113.9", trusted=trusted) == "203.0.113.9"
 
@@ -122,11 +131,19 @@ def test_the_header_is_ignored_when_the_peer_is_not_a_trusted_proxy() -> None:
     assert rate_limit.caller_key("203.0.113.5", "198.51.100.7", trusted=untrusted) == "203.0.113.5"
 
 
-def test_a_missing_or_blank_header_falls_back_to_the_socket_address() -> None:
+def test_a_proxy_with_no_client_header_has_no_caller_address() -> None:
     trusted = lambda host: True  # noqa: E731
-    assert rate_limit.caller_key("10.0.0.5", None, trusted=trusted) == "10.0.0.5"
-    assert rate_limit.caller_key("10.0.0.5", "   ", trusted=trusted) == "10.0.0.5"
-    assert rate_limit.caller_key("unknown", "", trusted=trusted) == "unknown"
+    # The only address in sight is the proxy itself, which every caller behind it
+    # shares. Metering on that is metering everybody as one person, so the honest
+    # answer is that the caller cannot be told apart.
+    assert rate_limit.caller_key("10.0.0.5", None, trusted=trusted) is None
+    assert rate_limit.caller_key("10.0.0.5", "   ", trusted=trusted) is None
+    assert rate_limit.caller_key("", "", trusted=trusted) is None
+
+
+def test_a_peer_that_is_not_a_proxy_is_the_caller() -> None:
+    untrusted = lambda host: False  # noqa: E731
+    assert rate_limit.caller_key("203.0.113.5", None, trusted=untrusted) == "203.0.113.5"
 
 
 def test_private_networks_are_trusted_by_default_and_public_ones_are_not() -> None:
@@ -138,7 +155,7 @@ def test_private_networks_are_trusted_by_default_and_public_ones_are_not() -> No
 
 
 def test_two_callers_behind_one_proxy_get_their_own_budgets(client: TestClient, clock, monkeypatch) -> None:
-    monkeypatch.setattr(rate_limit, "is_trusted_proxy", lambda host: True)
+    _peer_is_a_proxy(monkeypatch)
 
     for _ in range(3):
         assert (
@@ -172,7 +189,7 @@ def test_two_callers_behind_one_proxy_get_their_own_budgets(client: TestClient, 
 def test_redeeming_a_link_is_keyed_on_the_forwarded_client_too(
     client: TestClient, clock, monkeypatch
 ) -> None:
-    monkeypatch.setattr(rate_limit, "is_trusted_proxy", lambda host: True)
+    _peer_is_a_proxy(monkeypatch)
 
     codes = [
         client.get("/api/tickets/not-a-token", headers={"X-Forwarded-For": "203.0.113.9"}).status_code

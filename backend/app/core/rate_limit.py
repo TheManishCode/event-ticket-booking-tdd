@@ -6,6 +6,7 @@ recorded in docs/improvements.md rather than half-built here.
 """
 
 import ipaddress
+import logging
 import threading
 import time
 from collections import defaultdict, deque
@@ -138,6 +139,15 @@ address_failures = SlidingWindowLimiter(
 
 account_backoff = ProgressiveBackoff()
 
+# A reset request writes a message to a person, and a sign-up for an address that
+# already has an account writes one too. The budget that matters for those is per
+# address being written to, not per caller network: it is the owner's inbox that
+# is at stake, and keying it on the network both misses the point and lets one
+# caller spend everybody's allowance.
+reset_email_limiter = SlidingWindowLimiter(window=lambda: 900.0, limit=lambda: 3)
+register_email_limiter = SlidingWindowLimiter(window=lambda: 3600.0, limit=lambda: 5)
+
+
 # The public endpoints (/api/ask, /api/tickets/{token}) need no session, so the
 # window is per caller address and per path: spending the ask budget must not
 # spend the redeem budget.
@@ -182,27 +192,47 @@ def caller_key(
     forwarded_for: str | None,
     *,
     trusted: Callable[[str], bool] | None = None,
-) -> str:
-    """The address a request is metered against.
+) -> str | None:
+    """The address a request is metered against, or None when it cannot be known.
 
     Behind a proxy every request shares one socket peer, so metering the peer
-    would put every visitor in a single bucket. When the peer is a trusted
-    proxy, the last hop of X-Forwarded-For is the address that proxy saw, and
-    it is the one to use: earlier hops are whatever the client chose to send,
-    so a forged value cannot move a caller into someone else's budget, and a
-    caller with no header at all simply keeps the peer's bucket.
+    would put every visitor in a single bucket. The header is the way out, but
+    only the part of it this app can believe: walk in from the right and take
+    the first hop that is not itself a trusted proxy. Everything further left
+    was written by the client and can say anything, so a forged value cannot
+    move a caller into someone else's budget.
+
+    None means the address genuinely is not knowable: no peer at all, or a chain
+    of proxies with nothing but proxies in it. That is returned rather than a
+    placeholder because a placeholder is one bucket shared by every caller on
+    the internet, and a single script could then refuse everyone. Callers that
+    meter by address must skip it when this is None and lean on the per-account
+    budgets instead.
     """
     decide = trusted or is_trusted_proxy
-    if not decide(peer):
-        return peer
     hops = [hop.strip() for hop in (forwarded_for or "").split(",") if hop.strip()]
-    return hops[-1] if hops else peer
+    if peer and decide(peer):
+        for hop in reversed(hops):
+            if not decide(hop):
+                return hop
+        return None
+    if not peer:
+        return None
+    return peer
 
 
-def caller_address(request: Request) -> str:
+def caller_address(request: Request) -> str | None:
     """The caller address for a request, honouring a trusted proxy in front."""
-    peer = request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else ""
     return caller_key(peer, request.headers.get("x-forwarded-for"))
+
+
+def _per_caller_key(request: Request) -> str | None:
+    """The meter key for a public endpoint, or None when the caller cannot be told apart."""
+    address = caller_address(request)
+    if address is None:
+        return None
+    return f"{request.url.path}:{address}"
 
 
 def public_rate_limit(request: Request) -> None:
@@ -211,7 +241,13 @@ def public_rate_limit(request: Request) -> None:
     A dependency rather than middleware, so the routes that need no session say
     so at the route instead of in a global list that drifts.
     """
-    key = f"{request.url.path}:{caller_address(request)}"
+    key = _per_caller_key(request)
+    if key is None:
+        # No way to tell one caller from another: a shared bucket here would let
+        # one script spend everybody's budget, so this meter stands down and says
+        # so rather than pretending.
+        logging.getLogger("app.ratelimit").warning("public_rate_limit_no_caller_address")
+        return
     wait = public_limiter.retry_after(key)
     if wait:
         raise AppError(
@@ -225,7 +261,10 @@ def public_rate_limit(request: Request) -> None:
 
 def booking_rate_limit(request: Request) -> None:
     """Meter the ticket write endpoints per caller address and per path."""
-    key = f"{request.url.path}:{caller_address(request)}"
+    key = _per_caller_key(request)
+    if key is None:
+        logging.getLogger("app.ratelimit").warning("booking_rate_limit_no_caller_address")
+        return
     wait = booking_limiter.retry_after(key)
     if wait:
         raise AppError(

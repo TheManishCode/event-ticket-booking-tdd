@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     frontend_dist: str = ""
     auth_max_attempts: int = 10
     auth_attempt_window_seconds: int = 300
+    # Every answer from the reset endpoint is held until this much time has
+    # passed, so a stopwatch cannot tell whether the address had an account.
+    auth_response_floor_ms: int = 350
     # A wrong password never locks an account: guessing by a stranger must not
     # cost the owner their sign-in. Repeated failures against one address slow
     # that address down, and a generous failure budget answers 429 once an
