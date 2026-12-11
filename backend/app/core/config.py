@@ -158,6 +158,21 @@ class Settings(BaseSettings):
         return self.environment.lower() not in {"development", "test", "testing", "local"}
 
     @property
+    def refresh_cookie_name_effective(self) -> str:
+        """The cookie's name on the wire, carrying the __Secure- prefix when it is Secure.
+
+        The prefix is not decoration: a browser refuses a __Secure- cookie that
+        arrives without Secure, and refuses one that is set from a non-HTTPS
+        origin. That turns "we meant to set Secure and did not" into a cookie the
+        browser drops instead of a session that silently downgrades. It is only
+        used when the cookie is actually Secure, because a local http run would
+        otherwise set a cookie no browser keeps.
+        """
+        if self.refresh_cookie_secure_effective and not self.refresh_cookie_name.startswith("__Secure-"):
+            return f"__Secure-{self.refresh_cookie_name}"
+        return self.refresh_cookie_name
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """The explicit browser origins allowed to call the API, from a comma-separated list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

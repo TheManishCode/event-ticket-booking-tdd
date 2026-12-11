@@ -154,3 +154,50 @@ def test_the_cookie_is_secure_in_production(monkeypatch, client: TestClient) -> 
     response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
 
     assert "secure" in response.headers["set-cookie"].lower()
+
+
+def test_the_secure_cookie_is_named_so_a_browser_enforces_it(monkeypatch, client: TestClient) -> None:
+    """A __Secure- name is a promise the browser checks; a plain one is only a habit."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "refresh_cookie_secure", None)
+    monkeypatch.setattr(settings, "environment", "production")
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
+
+    response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
+
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith("__Secure-refresh_token=")
+    assert "secure" in cookie.lower()
+
+
+def test_a_secure_cookie_still_refreshes_and_logs_out(client: TestClient, monkeypatch) -> None:
+    """The prefix has to be read back too, or every reload in production is a logout."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "refresh_cookie_secure", None)
+    monkeypatch.setattr(settings, "environment", "production")
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
+    login = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
+    token = login.cookies.get("__Secure-refresh_token")
+    assert token, login.headers["set-cookie"]
+    # Sent by hand: the test client speaks http, and a browser would not carry a
+    # Secure cookie over it. The name the app reads back is what is under test.
+    jar = {"__Secure-refresh_token": token}
+
+    refreshed = client.post("/api/auth/refresh", cookies=jar)
+    assert refreshed.status_code == 200, refreshed.text
+
+    logged_out = client.post("/api/auth/logout", cookies=jar)
+    assert logged_out.status_code in (200, 204), logged_out.text
+
+
+def test_a_plain_http_run_does_not_use_the_secure_name(client: TestClient) -> None:
+    """A __Secure- cookie over http is one the browser throws away."""
+    client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
+
+    response = client.post("/api/auth/login", json={"email": "asha@example.com", "password": PASSWORD})
+
+    assert response.headers["set-cookie"].startswith("refresh_token=")

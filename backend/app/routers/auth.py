@@ -94,7 +94,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
     """
     settings = get_settings()
     response.set_cookie(
-        key=settings.refresh_cookie_name,
+        key=settings.refresh_cookie_name_effective,
         value=refresh_token,
         max_age=settings.refresh_token_minutes * 60,
         path="/api/auth",
@@ -108,7 +108,7 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
 def _clear_refresh_cookie(response: Response) -> None:
     settings = get_settings()
     response.delete_cookie(
-        key=settings.refresh_cookie_name,
+        key=settings.refresh_cookie_name_effective,
         path="/api/auth",
         domain=settings.refresh_cookie_domain or None,
         secure=settings.refresh_cookie_secure_effective,
@@ -428,7 +428,7 @@ def _refresh_token_from(request: Request, payload: object | None) -> str | None:
     from_body = getattr(payload, "refresh_token", None)
     if from_body:
         return from_body
-    return request.cookies.get(get_settings().refresh_cookie_name)
+    return request.cookies.get(get_settings().refresh_cookie_name_effective)
 
 
 def _as_session_id(claims: dict) -> uuid.UUID | None:
