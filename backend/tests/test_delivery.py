@@ -44,9 +44,28 @@ def test_the_frontend_test_script_ci_calls_actually_exists() -> None:
     assert "npm test" in workflow
 
 
-def test_the_dependency_audit_narrowing_is_explicit_and_justified() -> None:
-    """Any ignored advisory must be named, so nobody widens the audit by accident."""
-    workflow = _read(".github/workflows/ci.yml")
+def test_every_ignored_advisory_has_a_written_reason() -> None:
+    """An ignore flag with no reason is indistinguishable from a mistake.
 
-    if "--ignore-vuln" in workflow:
-        assert "no released fix" in workflow, "the audit narrowing needs its reason next to it"
+    The reason belongs in docs/accepted-risk.md, which is the document that owns
+    it, rather than in a comment in the workflow: a test that pins the prose of a
+    comment turns red the next time somebody improves the prose, which is a bad
+    test rather than a strict one. So this reads the advisory ids out of the
+    workflow and insists each one appears in the document with reasoning beside
+    it, and that the workflow points at the document at all.
+    """
+    import re
+
+    workflow = _read(".github/workflows/ci.yml")
+    ignored = set(re.findall(r"--ignore-vuln\s+([A-Za-z0-9-]+)", workflow))
+    risk = _read("docs/accepted-risk.md")
+
+    assert "docs/accepted-risk.md" in workflow, "the workflow must say where the reasons live"
+    for advisory in sorted(ignored):
+        # The id has to be in a line that carries a reason, not a bare list of
+        # ids: a table row with an id and nothing else is the thing this is for.
+        lines = [line for line in risk.splitlines() if advisory in line]
+        assert lines, f"{advisory} is ignored in CI and not written down in docs/accepted-risk.md"
+        assert any(len(line.strip()) > 120 for line in lines), (
+            f"{advisory} is ignored in CI and listed without a reason"
+        )
