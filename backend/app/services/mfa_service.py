@@ -51,6 +51,11 @@ _NOT_STARTED = (
     "Start setting up two-step sign-in before confirming it.",
     409,
 )
+_BAD_PASSWORD = (
+    "INVALID_CREDENTIALS",
+    "That password is not right.",
+    401,
+)
 _BAD_CODE = (
     "MFA_CODE_INVALID",
     "That code is not right. Check the code in your app and try again.",
@@ -144,7 +149,13 @@ def disable(session: Session, *, user: User, password: str) -> None:
     if user.mfa_enabled_at is None:
         raise AppError(*_NOT_ON)
     if not verify_password(password, user.password_hash):
-        _refuse_after_failure(f"mfa:user:{user.id}")
+        # The person typed a password, so the refusal has to be about the
+        # password. Answering "that code is not right" here sends them looking
+        # for the wrong thing.
+        delay = account_backoff.record_failure(f"mfa:user:{user.id}")
+        if delay:
+            _pause(delay)
+        raise AppError(*_BAD_PASSWORD)
     user.totp_secret = None
     user.mfa_enabled_at = None
     user.totp_last_counter = None

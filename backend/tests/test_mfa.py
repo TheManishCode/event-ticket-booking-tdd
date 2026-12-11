@@ -162,6 +162,38 @@ def test_rotating_the_codes_retires_the_old_set(client: TestClient) -> None:
     assert client.post("/api/auth/mfa/challenge", json={"challenge_token": _receipt(client), "code": new_codes[0]}).status_code == 200
 
 
+def test_a_wrong_password_is_refused_as_a_password(client: TestClient) -> None:
+    headers = _signed_in(client)
+    _enrol(client, headers)
+
+    refused = client.post("/api/auth/mfa/disable", headers=headers, json={"password": "not the password"})
+
+    assert refused.status_code == 401
+    message = refused.json()["error"]["message"]
+    assert refused.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert "password" in message.lower()
+    assert "code" not in message.lower()
+
+
+def test_a_password_reset_does_not_turn_two_step_off(client: TestClient, mailbox) -> None:
+    """The enrolment page promises a reset is not a way in. This is that promise."""
+    headers = _signed_in(client)
+    _enrol(client, headers)
+
+    client.post("/api/auth/password-reset/request", json={"email": EMAIL})
+    token = mailbox.sent[-1].body.split("token=")[1].split()[0]
+    client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": token, "password": "a completely different one"},
+    )
+
+    body = client.post(
+        "/api/auth/login", json={"email": EMAIL, "password": "a completely different one"}
+    ).json()
+    assert body["mfa_required"] is True
+    assert "access_token" not in body
+
+
 def test_turning_it_off_needs_the_password(client: TestClient) -> None:
     headers = _signed_in(client)
     _enrol(client, headers)
