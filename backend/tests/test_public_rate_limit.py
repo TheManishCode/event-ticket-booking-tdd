@@ -91,7 +91,6 @@ def test_redeeming_a_ticket_link_is_limited_too(client: TestClient, clock, db_se
     user_token = client.post(
         "/api/auth/login", json={"email": "asha@example.com", "password": "correct horse battery"}
     ).json()["access_token"]
-    _second_factor(client, {"Authorization": f"Bearer {token}"})
     booking = client.post(
         f"/api/events/{event['id']}/book",
         headers={"Authorization": f"Bearer {user_token}"},
