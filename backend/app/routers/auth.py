@@ -26,7 +26,7 @@ from app.core.security import (
     decode_token,
     get_current_user,
 )
-from app.core.shared_limits import reset_caller_window, reset_email_window
+from app.core.shared_limits import reset_caller_window, reset_email_window, reset_unattributed_window
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -175,6 +175,19 @@ def _count(limiter, keys: list[str]) -> None:
         limiter.record_failure(key)
 
 
+UNATTRIBUTED = "unattributed"
+
+
+def _peer(request: Request) -> str:
+    """The socket peer, as raw as the app saw it."""
+    return request.client.host if request.client else ""
+
+
+def _forwarded(request: Request) -> str:
+    """The forwarded header, verbatim, so the log shows what the key was made from."""
+    return request.headers.get("x-forwarded-for", "")
+
+
 def _address_keys(prefix: str, request: Request) -> list[str]:
     """Meter keys for this caller's network, or none when the network is unknowable."""
     address = _client_ip(request)
@@ -227,18 +240,23 @@ def login(
     for a shared office or campus network.
     """
     address = _client_ip(request)
-    # No address, no network budget: the account's own backoff still applies, and
-    # a shared key here would let one caller refuse everybody.
-    address_key = f"login:ip:{address}" if address else None
+    # A request with no derivable address is metered against one shared budget,
+    # not let through: it is still a request, and a free pass for whoever cannot
+    # be attributed is the hole this closes.
+    address_key = f"login:ip:{address}" if address else f"login:ip:{UNATTRIBUTED}"
+    logging.getLogger("app.auth").info(
+        "login_metered caller=%s peer=%s header=%s",
+        address_key,
+        _peer(request),
+        _forwarded(request),
+    )
     account_key = f"login:email:{payload.email.lower()}"
     try:
         user = auth_service.authenticate(session, email=payload.email, password=payload.password)
     except AppError:
         delay = account_backoff.record_failure(account_key)
-        wait = 0
-        if address_key:
-            address_failures.record_failure(address_key)
-            wait = address_failures.retry_after(address_key)
+        address_failures.record_failure(address_key)
+        wait = address_failures.retry_after(address_key)
         if wait:
             logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
             raise AppError(*_throttled(wait), 429, headers={"Retry-After": str(wait)}) from None
@@ -246,8 +264,7 @@ def login(
             _pause(delay)
         raise
     account_backoff.clear(account_key)
-    if address_key:
-        address_failures.clear(address_key)
+    address_failures.clear(address_key)
     if user.mfa_enabled_at is not None:
         # The password was right, so there is nothing left to hide: the account
         # has a second factor, and this receipt can only be spent at the
@@ -362,14 +379,23 @@ def request_password_reset(
     email_keys = [f"reset:email:{payload.email.strip().lower()}"]
     # Both budgets are counted in the database, not in this process: a host that
     # runs two processes must not hand out two budgets, and a dictionary does.
-    caller_spent = _spend(reset_caller_window, session, address_keys)
+    if address_keys:
+        caller_spent = _spend(reset_caller_window, session, address_keys)
+    else:
+        # No caller address to meter: one shared budget with a much larger limit,
+        # rather than no budget at all. A request nobody can attribute is still a
+        # request, and a free pass for it is the hole this closes.
+        address_keys = [f"reset:ip:{UNATTRIBUTED}"]
+        caller_spent = _spend(reset_unattributed_window, session, address_keys)
     address_spent = _spend(reset_email_window, session, email_keys)
-    # Which caller this request was metered as, and how much of each budget it
-    # had spent. Without this a refusal cannot be told from a different bucket,
-    # and a caller whose key changes between requests looks like a working limit.
+    # The raw peer, the raw header and the key settled on, all three: without the
+    # inputs, a refusal cannot be told from a different bucket, and a caller whose
+    # key changes between requests looks like a working limit.
     logging.getLogger("app.auth").info(
-        "reset_metered caller=%s caller_spent=%s address_spent=%s",
-        address_keys[0] if address_keys else "unknown",
+        "reset_metered caller=%s peer=%s header=%s caller_spent=%s address_spent=%s",
+        address_keys[0],
+        _peer(request),
+        _forwarded(request),
         caller_spent,
         address_spent,
     )

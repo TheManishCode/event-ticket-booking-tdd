@@ -81,5 +81,13 @@ reset_caller_window = SharedSlidingWindow(
     seconds=lambda: float(get_settings().auth_attempt_window_seconds),
     limit=lambda: get_settings().auth_max_attempts,
 )
+# One shared budget for requests whose caller cannot be told apart: generous,
+# because it is shared, and finite, because a request nobody can attribute must
+# not be the one that gets a free pass.
+reset_unattributed_window = SharedSlidingWindow(
+    "reset:unattributed",
+    seconds=lambda: float(get_settings().auth_attempt_window_seconds),
+    limit=lambda: get_settings().auth_max_attempts * get_settings().unattributed_limit_multiple,
+)
 # One address, three messages in fifteen minutes, whoever asks for them.
 reset_email_window = SharedSlidingWindow("reset:email", seconds=lambda: 900.0, limit=lambda: 3)

@@ -187,6 +187,35 @@ def is_trusted_proxy(host: str) -> bool:
     return any(address.version == network.version and address in network for network in _trusted_networks())
 
 
+def normalise_hop(hop: str) -> str | None:
+    """The address inside one forwarded hop, or None when it is not an address.
+
+    Proxies append what they have: `203.0.113.9`, `203.0.113.9:5678`,
+    `[2001:db8::1]:443`, `2001:db8::1`. Judging the raw text splits one caller
+    into several buckets, and returning something that is not an address as if it
+    were a key does the same, so the address is extracted first and anything that
+    will not parse is dropped rather than used.
+    """
+    value = hop.strip().strip('"').strip()
+    if not value:
+        return None
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return None
+        candidate = value[1:end]
+    elif value.count(":") == 1 and "." in value:
+        # An IPv4 address with a port. A bare IPv6 has several colons, so this
+        # cannot mistake one for a port.
+        candidate = value.split(":", 1)[0]
+    else:
+        candidate = value
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
 def caller_key(
     peer: str,
     forwarded_for: str | None,
@@ -210,7 +239,11 @@ def caller_key(
     budgets instead.
     """
     decide = trusted or is_trusted_proxy
-    hops = [hop.strip() for hop in (forwarded_for or "").split(",") if hop.strip()]
+    hops = [
+        address
+        for address in (normalise_hop(hop) for hop in (forwarded_for or "").split(","))
+        if address
+    ]
     if peer and decide(peer):
         for hop in reversed(hops):
             if not decide(hop):

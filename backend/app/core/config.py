@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     # network, Render's edge, a local reverse proxy. A public peer is never
     # trusted, so a header it sends cannot move it into another caller's budget.
     trusted_proxies: str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
+    # A request whose caller cannot be told apart is metered against one shared
+    # budget rather than let through unmetered. This multiple of the per-caller
+    # limit is what keeps that shared budget from refusing everybody at once.
+    unattributed_limit_multiple: int = 10
 
     @property
     def resolved_log_level(self) -> str:
