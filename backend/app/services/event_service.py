@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.event import Event
+from app.models.user import User
 from app.repositories import booking_repository, event_repository
 from app.schemas.event import AddSeatsRequest, EventCreate, EventUpdate, PlaceError, check_place
-from app.services import hold_service
+from app.services import change_log, hold_service
 
 
 def _now() -> datetime:
@@ -30,7 +31,9 @@ def _place_or_refuse(fmt: str, venue: str | None, join_url: str | None) -> None:
         ) from None
 
 
-def create(session: Session, payload: EventCreate, *, created_by: uuid.UUID) -> Event:
+def create(
+    session: Session, payload: EventCreate, *, created_by: uuid.UUID, actor: User | None = None
+) -> Event:
     _place_or_refuse(payload.format, payload.venue, payload.join_url)
     event = event_repository.create(
         session,
@@ -46,6 +49,18 @@ def create(session: Session, payload: EventCreate, *, created_by: uuid.UUID) -> 
         seats_total=payload.seats_total,
         created_by=created_by,
     )
+    if actor is not None:
+        change_log.record(
+            session,
+            actor=actor,
+            action="event_created",
+            target_type="event",
+            target_id=event.id,
+            event_code=event.event_code,
+            name=event.name,
+            seats_total=event.seats_total,
+            ticket_price=event.ticket_price,
+        )
     session.commit()
     return event
 
@@ -68,7 +83,9 @@ def get_or_404(session: Session, event_id: uuid.UUID) -> Event:
     return event
 
 
-def update(session: Session, event_id: uuid.UUID, payload: EventUpdate) -> Event:
+def update(
+    session: Session, event_id: uuid.UUID, payload: EventUpdate, *, actor: User | None = None
+) -> Event:
     event = get_or_404(session, event_id)
     changes = payload.model_dump(exclude_unset=True)
     # What the event will be once this change lands, not what the payload alone says.
@@ -79,6 +96,9 @@ def update(session: Session, event_id: uuid.UUID, payload: EventUpdate) -> Event
     )
     if "event_code" in changes and changes["event_code"]:
         changes["event_code"] = event_repository.normalise_code(changes["event_code"])
+    # What changed, as it was and as it will be. Recorded rather than inferred
+    # later: the old value exists only until this commit.
+    before = {field: getattr(event, field) for field in changes if hasattr(event, field)}
     for field, value in changes.items():
         if field == "seats_total" and value is not None:
             # Growing the pool adds seats; shrinking below what is already sold is refused.
@@ -91,18 +111,60 @@ def update(session: Session, event_id: uuid.UUID, payload: EventUpdate) -> Event
                 )
             event.seats_available += delta
         setattr(event, field, value)
+    if actor is not None:
+        changed = {
+            field: {"before": before.get(field), "after": getattr(event, field)}
+            for field in changes
+            if field in before and before[field] != getattr(event, field)
+        }
+        if changed:
+            change_log.record(
+                session,
+                actor=actor,
+                action="event_updated",
+                target_type="event",
+                target_id=event.id,
+                event_code=event.event_code,
+                changed=changed,
+            )
+        # The price is the one field a customer has already acted on, so a change
+        # to it gets its own entry rather than being one line inside a diff.
+        if "ticket_price" in changed:
+            change_log.record(
+                session,
+                actor=actor,
+                action="event_price_changed",
+                target_type="event",
+                target_id=event.id,
+                event_code=event.event_code,
+                before=changed["ticket_price"]["before"],
+                after=changed["ticket_price"]["after"],
+            )
     event_repository.save(session, event)
     session.commit()
     return event
 
 
-def delete(session: Session, event_id: uuid.UUID) -> None:
+def delete(session: Session, event_id: uuid.UUID, *, actor: User | None = None) -> None:
     event = get_or_404(session, event_id)
     if booking_repository.count_for_event(session, event_id) > 0:
         raise AppError(
             "HAS_BOOKINGS",
             "This event has bookings, so it cannot be deleted. Cancel the bookings first.",
             409,
+        )
+    if actor is not None:
+        change_log.record(
+            session,
+            actor=actor,
+            action="event_deleted",
+            target_type="event",
+            target_id=event.id,
+            event_code=event.event_code,
+            name=event.name,
+            seats_total=event.seats_total,
+            seats_available=event.seats_available,
+            ticket_price=event.ticket_price,
         )
     event_repository.delete(session, event)
     session.commit()

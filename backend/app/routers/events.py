@@ -68,7 +68,7 @@ def create_event(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ) -> Event:
-    return event_service.create(session, payload, created_by=admin.id)
+    return event_service.create(session, payload, created_by=admin.id, actor=admin)
 
 
 @router.put("/{event_id}", response_model=EventResponse)
@@ -76,18 +76,18 @@ def update_event(
     event_id: uuid.UUID,
     payload: EventUpdate,
     session: Session = Depends(get_session),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> Event:
-    return event_service.update(session, event_id, payload)
+    return event_service.update(session, event_id, payload, actor=admin)
 
 
 @router.delete("/{event_id}", status_code=204)
 def delete_event(
     event_id: uuid.UUID,
     session: Session = Depends(get_session),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> Response:
-    event_service.delete(session, event_id)
+    event_service.delete(session, event_id, actor=admin)
     return Response(status_code=204)
 
 
