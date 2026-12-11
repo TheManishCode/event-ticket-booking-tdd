@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.build_info import read_build_stamp
 from app.core.config import get_settings
 from app.core.errors import (
     AppError,
@@ -117,8 +118,8 @@ def create_app() -> FastAPI:
         logger.warning(
             "DEMO_ONLY_LOG_MAIL_BODIES is on: every message this app sends is written to "
             "this log in full, including password reset links. Anyone who can read these "
-            "logs can reset any account. This is for a demonstration host only; a "
-            "production process refuses to start with it set."
+            "logs can reset any account. Only ENVIRONMENT=demo permits it; production "
+            "refuses to start with it set, and demo keeps every production guard."
         )
 
     # The schema is a map of every route and payload, so it is served only in
@@ -186,6 +187,16 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["ops"])
     def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/version", tags=["ops"])
+    def version() -> dict:
+        """Which build this process is: the commit and the build time, from the build.
+
+        Read-only and unauthenticated on purpose, so a check from outside can ask
+        a running host what it is instead of guessing from an asset filename. The
+        values are baked into the image; nothing at run time can set them.
+        """
+        return read_build_stamp()
 
     # Registered last, after every route including /health and the optional hold
     # router: FastAPI matches in registration order, so a catch-all registered

@@ -136,21 +136,27 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     def assert_startable(self) -> None:
-        """Refuse to start a production process with a signing key anyone could guess."""
-        if self.environment.lower() != "production":
+        """Refuse to start a production or demo process with a guessable signing key.
+
+        Demo keeps every production guard. It is a demonstration host that a
+        stranger can reach, not a development machine, so the only thing it
+        permits is the mail-log switch: the reset link has to be readable in the
+        log there because there is no mail provider to deliver it.
+        """
+        environment = self.environment.lower()
+        if environment not in {"production", "demo"}:
             return
         if self.jwt_secret in KNOWN_PLACEHOLDER_SECRETS or len(self.jwt_secret) < MINIMUM_JWT_SECRET_LENGTH:
             raise RuntimeError(
                 "JWT_SECRET must be a random string of at least "
-                f"{MINIMUM_JWT_SECRET_LENGTH} characters when ENVIRONMENT=production."
+                f"{MINIMUM_JWT_SECRET_LENGTH} characters when ENVIRONMENT is production or demo."
             )
         if not self.ticket_link_key:
-            raise RuntimeError("TICKET_LINK_KEY must be set when ENVIRONMENT=production.")
-        if self.demo_only_log_mail_bodies:
+            raise RuntimeError("TICKET_LINK_KEY must be set when ENVIRONMENT is production or demo.")
+        if self.demo_only_log_mail_bodies and environment != "demo":
             raise RuntimeError(
                 "DEMO_ONLY_LOG_MAIL_BODIES writes the body of every message, including "
-                "password reset links, to the log. It must be off when "
-                "ENVIRONMENT=production."
+                "password reset links, to the log. Only ENVIRONMENT=demo may set it."
             )
 
 
