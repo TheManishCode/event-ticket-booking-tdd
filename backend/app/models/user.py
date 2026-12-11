@@ -27,6 +27,11 @@ class User(Base):
     # half-finished setup cannot lock anybody out.
     totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when consecutive failed sign-ins reach the ceiling. It does not lock the
+    # password and it does not silently fall back to password-only: it means the
+    # authenticator has to be proved again by a person who can read the mailbox,
+    # which is what the reset link does.
+    mfa_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The last thirty-second step a code was accepted for. A code that arrives
     # twice is a code someone watched go past, so the second arrival is refused.
     totp_last_counter: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

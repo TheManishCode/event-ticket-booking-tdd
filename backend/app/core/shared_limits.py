@@ -240,6 +240,12 @@ login_address_failures = SharedFailureCount(
     limit=lambda: get_settings().login_address_max_failures,
 )
 # Failures per address typed, which is what the progressive delay is computed from.
+# Consecutive failures on one account, with a window long enough that a slow guesser
+# cannot wait it out. NIST SP 800-63B caps consecutive failures at 100; the count is
+# per account, so a distributed attempt from many callers still adds up.
+login_consecutive_failures = SharedFailureCount(
+    "login:account-consecutive", seconds=lambda: 30 * 24 * 3600.0
+)
 login_account_failures = SharedFailureCount(
     "login:email", seconds=lambda: float(get_settings().login_address_window_seconds)
 )

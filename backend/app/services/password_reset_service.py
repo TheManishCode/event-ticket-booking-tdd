@@ -19,7 +19,7 @@ from app.core.security import hash_password
 from app.models.password_reset import PasswordReset
 from app.models.user import User
 from app.repositories import user_repository
-from app.services import mail, session_service
+from app.services import account_guard, mail, session_service
 
 RESET_LIFETIME_MINUTES = 30
 
@@ -93,6 +93,10 @@ def confirm(session: Session, *, token: str, password: str) -> User:
     user.password_hash = hash_password(password)
     row.used_at = _now()
     session.commit()
+    # A reset proves the mailbox, which is the way back from the sign-in ceiling:
+    # the account opens again, and the authenticator it was locked on is gone, so
+    # the person enrols a new one rather than restoring one somebody was guessing.
+    account_guard.unlock(session, user=user)
     # A reset is the one moment to assume the old password was the problem: every
     # session it opened ends, so a thief with a live token is signed out too.
     session_service.revoke_all_for_user(session, user_id=user.id)

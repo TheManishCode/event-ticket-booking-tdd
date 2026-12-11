@@ -232,6 +232,18 @@ def _password_changed_since_issue(user: User, claims: dict) -> bool:
     return issued_for != password_fingerprint(user)
 
 
+def subject_of(token: str) -> uuid.UUID | None:
+    """The account a challenge token names, without spending or trusting it.
+
+    Used to count a failed code against the right account. It decodes with the
+    signature checked, so a token this app did not issue names nobody.
+    """
+    try:
+        return _subject(decode_token(token, expected_type=TOKEN_TYPE_MFA))
+    except Exception:  # noqa: BLE001 - an unreadable token counts toward nothing
+        return None
+
+
 def _subject(claims: dict) -> uuid.UUID:
     try:
         return uuid.UUID(claims["sub"])

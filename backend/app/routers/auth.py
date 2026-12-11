@@ -33,6 +33,7 @@ from app.core.shared_limits import (
     reset_unattributed_window,
 )
 from app.models.user import User
+from app.repositories import user_repository
 from app.schemas.auth import (
     LoginRequest,
     LogoutRequest,
@@ -50,7 +51,13 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from app.services import auth_service, mfa_service, password_reset_service, session_service
+from app.services import (
+    account_guard,
+    auth_service,
+    mfa_service,
+    password_reset_service,
+    session_service,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -319,10 +326,27 @@ def login(
         # count on a host with two, which is half a delay and half a budget.
         delay = _backoff_delay(login_account_failures.record(session, account_key))
         login_address_failures.record(session, address_key)
+        # The ceiling is per account, so it needs the account: a wrong password for
+        # an address that has no account counts toward nothing, which is also why
+        # it cannot be used to lock somebody else's.
+        known = user_repository.get_by_email(session, payload.email)
+        account_guard.note_failure(session, user_id=known.id if known is not None else None)
         if delay:
             _pause(delay)
         raise
     login_account_failures.clear(session, account_key)
+    account_guard.note_success(session, user_id=user.id)
+    if account_guard.locked(user):
+        # Only reachable with the right password, so this tells the owner what
+        # happened without telling a stranger the address exists.
+        logging.getLogger("app.auth").info("login_account_locked user_id=%s", user.id)
+        raise AppError(
+            "MFA_LOCKED",
+            "Too many failed sign-ins locked this account's second factor. We have "
+            "emailed the address a way back: reset the password, then set the "
+            "authenticator up again.",
+            403,
+        )
     # The caller's budget is deliberately not cleared. Clearing the address typed
     # is right, so one person's typos do not follow them around; clearing the
     # caller would let anyone holding one working account sign in, wipe their own
@@ -552,7 +576,14 @@ def mfa_challenge(
     session: Session = Depends(get_session),
 ) -> TokenResponse:
     """Finish a sign-in that owed a second factor: app code or recovery code."""
-    user = mfa_service.verify_challenge(session, token=payload.challenge_token, code=payload.code)
+    try:
+        user = mfa_service.verify_challenge(
+            session, token=payload.challenge_token, code=payload.code
+        )
+    except AppError:
+        account_guard.note_failure(session, user_id=mfa_service.subject_of(payload.challenge_token))
+        raise
+    account_guard.note_success(session, user_id=user.id)
     # The code just proved the factor, so this session carries that fact and the
     # admin routes can read it.
     return _new_session_response(session, user, response, second_factor_proved=True)
