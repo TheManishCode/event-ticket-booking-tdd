@@ -20,6 +20,13 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      # The commit this image is, baked in at build time. A build context has no
+      # .git, so the value has to come from outside it, and a build with none
+      # fails on purpose rather than shipping an image that cannot say what it
+      # is. `make up` and CI set this; a bare `docker compose up` needs it too:
+      #   BUILD_SHA=$(git rev-parse HEAD) docker compose up --build
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/booking
       JWT_SECRET: local-development-secret-change-me-please
@@ -49,6 +56,13 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      # The commit this image is, baked in at build time. A build context has no
+      # .git, so the value has to come from outside it, and a build with none
+      # fails on purpose rather than shipping an image that cannot say what it
+      # is. `make up` and CI set this; a bare `docker compose up` needs it too:
+      #   BUILD_SHA=$(git rev-parse HEAD) docker compose up --build
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     command: python -m scripts.reap_holds --interval 30
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/booking

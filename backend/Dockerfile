@@ -12,17 +12,23 @@ COPY frontend/ ./
 RUN npm run build
 
 
-# The build stamp: the commit this image is, read from the source being built and
-# written into the image, so a running process cannot claim a commit it was not
-# built from. No setting is involved and nothing at run time can change it. If the
-# commit cannot be read, this stage fails and the build stops: an image that
-# cannot say what it is does not get shipped.
+# The build stamp: the commit this image is, written into the image at build time,
+# so a running process cannot claim a commit it was not built from. No setting is
+# involved and nothing at run time can change it.
+#
+# The commit comes from the build environment, never from a directory: a build
+# context has no `.git` (this host's does not), and a build that assumed one died
+# at this line. CI passes BUILD_SHA; the host supplies RENDER_GIT_COMMIT. With
+# neither, the script refuses and the build stops rather than shipping an image
+# that cannot say what it is.
 FROM python:3.12-slim AS stamp
 
 WORKDIR /stamp
-COPY .git ./.git
 COPY backend/scripts/write_build_info.py ./write_build_info.py
-RUN python write_build_info.py --repo /stamp --out /stamp/build_info.json
+ARG BUILD_SHA=""
+ARG RENDER_GIT_COMMIT=""
+ENV BUILD_SHA=${BUILD_SHA} RENDER_GIT_COMMIT=${RENDER_GIT_COMMIT}
+RUN python write_build_info.py --out /stamp/build_info.json
 
 
 FROM python:3.12-slim

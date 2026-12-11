@@ -56,6 +56,45 @@ def test_a_checkout_with_no_commit_stops_the_build(tmp_path) -> None:
         write_build_info.read_head_sha(tmp_path)
 
 
+def test_a_build_context_with_no_git_still_stamps_the_commit(tmp_path, monkeypatch) -> None:
+    """The shape that broke the deploy: a context with no .git, and the host's variable.
+
+    The build never sees a checkout, so the commit has to come from the build
+    environment. This is the test that would have caught the Dockerfile that
+    copied a `.git` directory that is not there.
+    """
+    context = tmp_path / "context"
+    context.mkdir()
+    assert not (context / ".git").exists()
+    monkeypatch.setenv("RENDER_GIT_COMMIT", SHA)
+
+    out = tmp_path / "build_info.json"
+    stamp = write_build_info.write_stamp(write_build_info.resolve_sha(None, context), out)
+
+    assert stamp["sha"] == SHA
+    assert json.loads(out.read_text())["sha"] == SHA
+
+
+def test_a_build_with_no_commit_anywhere_stops(tmp_path, monkeypatch) -> None:
+    for name in ("BUILD_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT", "SOURCE_VERSION"):
+        monkeypatch.delenv(name, raising=False)
+    context = tmp_path / "context"
+    context.mkdir()
+
+    with pytest.raises(SystemExit) as raised:
+        write_build_info.resolve_sha(None, context)
+
+    assert "refusing to build" in str(raised.value)
+
+
+def test_the_ci_variable_wins_over_a_checkout(tmp_path, monkeypatch) -> None:
+    """Our own CI passes BUILD_SHA, and it is used as given."""
+    monkeypatch.setenv("BUILD_SHA", SHA)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0" * 40)
+
+    assert write_build_info.resolve_sha(None, tmp_path) == SHA
+
+
 def test_the_endpoint_reports_the_stamp_that_was_baked_in(monkeypatch, client: TestClient) -> None:
     monkeypatch.setattr(
         "app.main.read_build_stamp", lambda: {"sha": SHA, "built_at": "2026-12-11T00:20:00Z"}

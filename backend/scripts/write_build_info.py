@@ -9,6 +9,7 @@ rather than shipping an image that cannot say what it is.
 
 import argparse
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +27,24 @@ def validate(sha: str | None) -> str:
     if len(cleaned) != SHA_LENGTH or any(character not in HEX for character in cleaned):
         raise SystemExit(REFUSAL)
     return cleaned
+
+
+def resolve_sha(explicit: str | None, repo: Path) -> str:
+    """The commit this build is, from the build environment rather than from the image.
+
+    In order: a value the build passed explicitly, then the variables the build
+    platforms set (`BUILD_SHA` from our own CI, `RENDER_GIT_COMMIT` from the host),
+    then a checkout's `.git` for a local build. A build context usually has no
+    `.git` at all, which is why the environment comes first. Nothing is invented:
+    if none of these is a full commit sha, this raises and the build stops.
+    """
+    if explicit is not None:
+        return validate(explicit)
+    for name in ("BUILD_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT", "SOURCE_VERSION"):
+        value = os.environ.get(name)
+        if value:
+            return validate(value)
+    return validate(read_head_sha(repo))
 
 
 def read_head_sha(repo: Path) -> str:
@@ -64,7 +83,7 @@ def write_stamp(sha: str | None, out: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default=".", help="checkout to read the commit from")
+    parser.add_argument("--repo", default=".", help="checkout to read the commit from, when it has one")
     parser.add_argument(
         "--sha",
         default=None,
@@ -74,7 +93,7 @@ def main() -> None:
     arguments = parser.parse_args()
     # An explicit sha is used as given, so a blank one fails here instead of
     # quietly falling back to something else.
-    sha = read_head_sha(Path(arguments.repo)) if arguments.sha is None else arguments.sha
+    sha = resolve_sha(arguments.sha, Path(arguments.repo))
     stamp = write_stamp(sha, Path(arguments.out))
     print(f"build stamp: sha={stamp['sha']} built_at={stamp['built_at']}")
 
