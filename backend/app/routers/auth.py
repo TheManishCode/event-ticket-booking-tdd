@@ -16,7 +16,6 @@ from app.core.rate_limit import (
     caller_address,
     login_limiter,
     register_email_limiter,
-    reset_email_limiter,
 )
 from app.core.security import (
     TOKEN_TYPE_ACCESS,
@@ -27,6 +26,7 @@ from app.core.security import (
     decode_token,
     get_current_user,
 )
+from app.core.shared_limits import reset_caller_window, reset_email_window
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -149,6 +149,24 @@ def _guard(limiter, keys: list[str]) -> None:
     retry_after = max(limiter.retry_after(key) for key in keys)
     if retry_after:
         raise AppError(*_throttled(retry_after), 429, headers={"Retry-After": str(retry_after)})
+
+
+def _spend(window, session: Session, keys: list[str]) -> int:
+    """Spend one request against each key, refusing when one is out of budget.
+
+    Returns how many requests the key had already spent, so the log line can say
+    which budget a refusal came from. The refusal is decided on the request
+    alone: the address it names, the caller it came from. Whether that address
+    has an account is never consulted, so the same caller gets the same refusal
+    for either.
+    """
+    spent = 0
+    for key in keys:
+        retry_after = window.hit(session, key)
+        spent = window.spent(session, key)
+        if retry_after:
+            raise AppError(*_throttled(retry_after), 429, headers={"Retry-After": str(retry_after)})
+    return spent
 
 
 def _count(limiter, keys: list[str]) -> None:
@@ -342,10 +360,19 @@ def request_password_reset(
     # written to: three messages in fifteen minutes, whether they come from one
     # network or twenty.
     email_keys = [f"reset:email:{payload.email.strip().lower()}"]
-    _guard(login_limiter, address_keys)
-    _guard(reset_email_limiter, email_keys)
-    _count(login_limiter, address_keys)
-    _count(reset_email_limiter, email_keys)
+    # Both budgets are counted in the database, not in this process: a host that
+    # runs two processes must not hand out two budgets, and a dictionary does.
+    caller_spent = _spend(reset_caller_window, session, address_keys)
+    address_spent = _spend(reset_email_window, session, email_keys)
+    # Which caller this request was metered as, and how much of each budget it
+    # had spent. Without this a refusal cannot be told from a different bucket,
+    # and a caller whose key changes between requests looks like a working limit.
+    logging.getLogger("app.auth").info(
+        "reset_metered caller=%s caller_spent=%s address_spent=%s",
+        address_keys[0] if address_keys else "unknown",
+        caller_spent,
+        address_spent,
+    )
     password_reset_service.request(session, email=payload.email)
     _pad_response(started)
     return {"status": "accepted"}
