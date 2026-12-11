@@ -88,7 +88,37 @@ def _issue(
         payload["sid"] = str(session_id)
     if extra:
         payload.update(extra)
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return jwt.encode(
+        payload,
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+        headers={"kid": jwt_key_id(settings.jwt_secret)},
+    )
+
+
+def jwt_key_id(secret: str) -> str:
+    """A short, stable name for a signing key, derived from the key itself.
+
+    Derived rather than configured, so two deployments given the same secret agree
+    on the name and nobody has to keep a key id in step with a secret by hand. It
+    is a digest, so it names the key without revealing anything usable.
+    """
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16]
+
+
+def _jwt_keyring() -> dict[str, str]:
+    """Every key that may verify a token right now, current key first.
+
+    The current key signs. The previous one only verifies, and only while it is
+    configured, which is what makes a rotation an overlap rather than a sign-out
+    for everyone holding a token.
+    """
+    settings = get_settings()
+    ring = {jwt_key_id(settings.jwt_secret): settings.jwt_secret}
+    previous = settings.jwt_secret_previous
+    if previous:
+        ring.setdefault(jwt_key_id(previous), previous)
+    return ring
 
 
 def create_access_token(user: User, session_id: uuid.UUID | None = None) -> str:
@@ -121,20 +151,53 @@ def decode_token(token: str, *, expected_type: str) -> dict:
     expiry or with a type the caller was never issued.
     """
     settings = get_settings()
-    try:
-        payload = jwt.decode(
-            token,
-            settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
-            options={"require": REQUIRED_CLAIMS},
-        )
-    except jwt.ExpiredSignatureError as exc:
-        raise AppError("TOKEN_EXPIRED", "Your session has expired. Please sign in again.", 401) from exc
-    except jwt.PyJWTError as exc:
-        raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
+    payload = None
+    expired = False
+    for key in _candidate_keys(token):
+        try:
+            payload = jwt.decode(
+                token,
+                key,
+                algorithms=[settings.jwt_algorithm],
+                options={"require": REQUIRED_CLAIMS},
+            )
+            break
+        except jwt.ExpiredSignatureError:
+            # A real token that has run out. Worth saying so, but only after every
+            # candidate key has had its turn: an expired token signed by a key we
+            # do not hold is not an expired token, it is not ours.
+            expired = True
+        except jwt.PyJWTError:
+            continue
+    if payload is None:
+        if expired:
+            raise AppError("TOKEN_EXPIRED", "Your session has expired. Please sign in again.", 401)
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
     if payload.get("type") != expected_type:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
     return payload
+
+
+def _candidate_keys(token: str) -> list[str]:
+    """The keys that may have signed this token, by the name it carries.
+
+    A token that names a key is checked against that key and no other, so a key
+    id cannot be used to make a token acceptable to the wrong secret. A token with
+    no key id predates this change and is checked against every key in the ring,
+    which is what lets a rotation happen without signing everyone out.
+    """
+    ring = _jwt_keyring()
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as exc:
+        raise AppError("INVALID_TOKEN", "That token is not valid.", 401) from exc
+    kid = header.get("kid")
+    if kid:
+        key = ring.get(kid)
+        if key is None:
+            raise AppError("INVALID_TOKEN", "That token is not valid.", 401)
+        return [key]
+    return list(ring.values())
 
 
 def get_current_user(

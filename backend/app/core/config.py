@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     log_level: str = ""
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/booking"
     jwt_secret: str = DEVELOPMENT_SECRET
+    # The key that signed tokens before the current one, kept only while a
+    # rotation is in flight. Tokens name their key in a kid header, so the old key
+    # can verify what it signed without signing anything new. Empty means no
+    # rotation is in progress.
+    jwt_secret_previous: str = ""
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_minutes: int = 60 * 24 * 7
