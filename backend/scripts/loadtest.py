@@ -23,6 +23,8 @@ Scenarios:
 
   steady  Each client holds a ticket, releases it, and repeats. This is the shape
           of real traffic: bounded work per request, seats returning to inventory.
+          It calls hold and release only and never the booking endpoint, so a
+          steady run says nothing about buying or about overselling.
   race    Every client tries to book one seat of an event with few seats left, at
           the same moment. What matters is not latency but the count: seats sold
           must never exceed the seats that existed. This is the oversell guarantee
@@ -203,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
         print("no clients could be prepared; nothing was measured", flush=True)
         return 2
     print(f"prepared {len(clients)} accounts in {setup_seconds:.1f}s", flush=True)
+    for email, _token in clients:
+        print(f"  account {email}", flush=True)
 
     samples = Samples()
     deadline = time.time() + (args.duration if args.scenario == "steady" else 60)
@@ -242,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     latencies, statuses, errors = samples.snapshot()
     ok = sum(count for code, count in statuses.items() if 200 <= code < 300)
     report = {
+        "accounts": [email for email, _token in clients],
         "base_url": base,
         "event_id": args.event_id,
         "scenario": args.scenario,
