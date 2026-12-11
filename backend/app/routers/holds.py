@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
@@ -22,9 +22,16 @@ def create_hold(
     payload: HoldRequest,
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     _: None = Depends(booking_rate_limit),
 ) -> HoldResponse:
-    hold = hold_service.create(session, user_id=user.id, event_id=event_id, tickets=payload.tickets)
+    hold = hold_service.create(
+        session,
+        user_id=user.id,
+        event_id=event_id,
+        tickets=payload.tickets,
+        idempotency_key=idempotency_key,
+    )
     return HoldResponse.model_validate(hold)
 
 

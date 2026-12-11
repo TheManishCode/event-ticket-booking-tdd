@@ -87,7 +87,32 @@ def reap_expired(session: Session, *, now: datetime | None = None) -> int:
     return count
 
 
-def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets: int) -> Hold:
+def find_by_idempotency_key(session: Session, user_id: uuid.UUID, key: str) -> Hold | None:
+    """The hold this caller already made with this key, if any."""
+    return session.scalar(
+        select(Hold).where(Hold.user_id == user_id, Hold.idempotency_key == key)
+    )
+
+
+def create(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    event_id: uuid.UUID,
+    tickets: int,
+    idempotency_key: str | None = None,
+) -> Hold:
+    """Take a hold, or hand back the one this key already made.
+
+    A hold is the step that takes seats out of inventory, so a client that retries
+    after a dropped response must not take a second set. The key is the caller's;
+    the unique constraint on (user_id, idempotency_key) is what makes the retry
+    land on the first hold even when two attempts arrive at once.
+    """
+    if idempotency_key:
+        existing = find_by_idempotency_key(session, user_id, idempotency_key)
+        if existing is not None:
+            return existing
     ceiling = get_settings().max_tickets_per_booking
     if tickets > ceiling:
         raise AppError(
@@ -121,9 +146,23 @@ def create(session: Session, *, user_id: uuid.UUID, event_id: uuid.UUID, tickets
         unit_price=event.ticket_price,
         status=STATUS_HELD,
         expires_at=_now() + _ttl(),
+        idempotency_key=idempotency_key,
     )
     session.add(hold)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # Two attempts with one key arrived together and the constraint decided
+        # which one wrote. The loser gives its seats back and answers with the
+        # hold the winner made, which is what a retry is asking for.
+        session.rollback()
+        if idempotency_key:
+            existing = find_by_idempotency_key(session, user_id, idempotency_key)
+            if existing is not None:
+                event_repository.return_seats(session, event_id, tickets)
+                session.commit()
+                return existing
+        raise
     session.refresh(hold)
     return hold
 
