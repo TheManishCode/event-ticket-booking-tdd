@@ -12,6 +12,19 @@ COPY frontend/ ./
 RUN npm run build
 
 
+# The build stamp: the commit this image is, read from the source being built and
+# written into the image, so a running process cannot claim a commit it was not
+# built from. No setting is involved and nothing at run time can change it. If the
+# commit cannot be read, this stage fails and the build stops: an image that
+# cannot say what it is does not get shipped.
+FROM python:3.12-slim AS stamp
+
+WORKDIR /stamp
+COPY .git ./.git
+COPY backend/scripts/write_build_info.py ./write_build_info.py
+RUN python write_build_info.py --repo /stamp --out /stamp/build_info.json
+
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -34,6 +47,7 @@ COPY --chown=app:app backend/alembic.ini ./
 COPY --chown=app:app backend/alembic ./alembic
 COPY --chown=app:app backend/app ./app
 COPY --chown=app:app backend/scripts ./scripts
+COPY --from=stamp --chown=app:app /stamp/build_info.json ./app/build_info.json
 COPY --from=frontend --chown=app:app /build/dist ./static
 
 USER app
