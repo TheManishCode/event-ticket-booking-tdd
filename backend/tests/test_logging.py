@@ -166,7 +166,8 @@ def test_a_throttled_address_says_how_long_to_wait(
     from app.core.config import get_settings
 
     budget = get_settings().login_address_max_failures
-    for _ in range(budget):
+    # One more than the budget: the failure that is refused is the one that logs.
+    for _ in range(budget + 1):
         client.post("/api/auth/login", json={"email": "log-buyer@example.com", "password": "wrong password"})
 
     lines = records.find("login_throttled")

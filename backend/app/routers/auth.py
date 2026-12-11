@@ -289,19 +289,27 @@ def login(
     try:
         user = auth_service.authenticate(session, email=payload.email, password=payload.password)
     except AppError:
-        # Both counts live in the database: a count kept in one process is half a
-        # count on a host with two, which is half a delay and half a budget.
-        delay = _backoff_delay(login_account_failures.record(session, account_key))
-        login_address_failures.record(session, address_key)
+        # The caller's budget is read before the failure is counted, so the number
+        # in the setting is the number of failures a caller gets: fifty of them
+        # answer 401, and the fifty-first is refused without being counted. The
+        # other order answers the fiftieth with a 429, which is one guess fewer
+        # than the setting says.
         wait = login_address_failures.retry_after(session, address_key)
         if wait:
             logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
             raise AppError(*_throttled(wait), 429, headers={"Retry-After": str(wait)}) from None
+        # Both counts live in the database: a count kept in one process is half a
+        # count on a host with two, which is half a delay and half a budget.
+        delay = _backoff_delay(login_account_failures.record(session, account_key))
+        login_address_failures.record(session, address_key)
         if delay:
             _pause(delay)
         raise
     login_account_failures.clear(session, account_key)
-    login_address_failures.clear(session, address_key)
+    # The caller's budget is deliberately not cleared. Clearing the address typed
+    # is right, so one person's typos do not follow them around; clearing the
+    # caller would let anyone holding one working account sign in, wipe their own
+    # budget, and then guess other accounts at fifty per ten minutes for ever.
     if user.mfa_enabled_at is not None:
         # The password was right, so there is nothing left to hide: the account
         # has a second factor, and this receipt can only be spent at the

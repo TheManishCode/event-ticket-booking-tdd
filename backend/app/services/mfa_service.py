@@ -31,6 +31,7 @@ from app.core.security import (
     password_fingerprint,
     verify_password,
 )
+from app.core.shared_limits import mfa_receipt_failures
 from app.models.recovery_code import RecoveryCode
 from app.models.user import User
 
@@ -190,15 +191,25 @@ def verify_challenge(session: Session, *, token: str, code: str) -> User:
         # every session on the account was meant to end.
         raise AppError(*_BAD_CHALLENGE)
 
+    # One receipt is one five-minute window to type a code. Ten wrong codes end
+    # it, counted on the receipt itself rather than the account, so the receipt
+    # that signing in again buys is a fresh key and still works. The delay alone
+    # is not enough: it costs a few seconds a guess and never refuses one.
+    if mfa_receipt_failures.retry_after(session, token):
+        raise AppError(*_BAD_CHALLENGE)
+
     key = f"mfa:user:{user.id}"
     counter = totp.matching_counter(user.totp_secret, code)
     if counter is not None:
         if _is_replay(user, counter):
+            mfa_receipt_failures.record(session, token)
             _refuse_after_failure(key)
         user.totp_last_counter = counter
         session.commit()
     elif not _spend_recovery_code(session, user=user, code=code):
+        mfa_receipt_failures.record(session, token)
         _refuse_after_failure(key)
+    mfa_receipt_failures.clear(session, token)
     account_backoff.clear(key)
     logging.getLogger("app.auth").info("mfa_challenge_passed user_id=%s", user.id)
     return user

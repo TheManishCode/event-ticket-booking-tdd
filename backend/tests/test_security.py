@@ -166,7 +166,9 @@ def test_repeated_failures_from_one_address_earn_a_retry_after(client: TestClien
     """An address that is clearly guessing is answered 429, with a wait it can act on."""
     register(client)
     budget = get_settings().login_address_max_failures
-    for _ in range(budget - 1):
+    # The budget is read before the failure is counted, so the setting is the
+    # number of failures that get an answer and the next one is refused.
+    for _ in range(budget):
         assert login(client, password="wrong password").status_code == 401
 
     blocked = login(client, password="wrong password")
@@ -421,7 +423,7 @@ def test_a_forwarded_header_from_a_public_peer_does_not_move_the_budget(client: 
     """
     register(client)
     budget = get_settings().login_address_max_failures
-    for index in range(budget - 1):
+    for index in range(budget):
         headers = {"X-Forwarded-For": f"198.51.100.{index}"} if index % 2 else {}
         client.post(
             "/api/auth/login",

@@ -261,3 +261,42 @@ def test_setup_needs_a_signed_in_user(client: TestClient) -> None:
 
 def _user_id(client: TestClient, headers: dict) -> str:
     return client.get("/api/auth/me", headers=headers).json()["id"]
+
+
+def _wrong_code(secret: str, *, step: int = 1) -> str:
+    """A code that is certainly not valid now: the next step's code, moved by one."""
+    return str((int(_code(secret, step=step)) + 1) % 1_000_000).zfill(6)
+
+
+def test_ten_wrong_codes_kill_the_receipt(client: TestClient) -> None:
+    """The delay alone costs seconds a guess; ten of them end the receipt.
+
+    Without this, one five-minute receipt survives unlimited wrong guesses at
+    three seconds each, which is about twenty-nine thousand a day against a
+    six-digit code.
+    """
+    headers = _signed_in(client)
+    secret, _ = _enrol(client, headers)
+    receipt = _receipt(client)
+    for _ in range(10):
+        wrong = client.post(
+            "/api/auth/mfa/challenge",
+            json={"challenge_token": receipt, "code": _wrong_code(secret)},
+        )
+        assert wrong.status_code == 401, wrong.text
+
+    # The right code cannot finish this receipt any more.
+    refused = client.post(
+        "/api/auth/mfa/challenge",
+        json={"challenge_token": receipt, "code": _code(secret, step=1)},
+    )
+    assert refused.status_code == 401, refused.text
+
+    # Signing in again buys a fresh receipt, and that one works.
+    fresh = _receipt(client)
+    # step=1 is the code the dead receipt never got to spend, so it is still
+    # unspent, and the new receipt is a new key.
+    accepted = client.post(
+        "/api/auth/mfa/challenge", json={"challenge_token": fresh, "code": _code(secret, step=1)}
+    )
+    assert accepted.status_code == 200, accepted.text

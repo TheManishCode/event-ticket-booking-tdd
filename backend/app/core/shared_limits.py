@@ -240,6 +240,13 @@ login_address_failures = SharedFailureCount(
 login_account_failures = SharedFailureCount(
     "login:email", seconds=lambda: float(get_settings().login_address_window_seconds)
 )
+# Ten wrong codes kill one second-factor receipt. The receipt lives five minutes,
+# so the window is the receipt's own life: once it is spent, every attempt with
+# that receipt is refused until it expires anyway, and the receipt the person
+# gets from signing in again is a different key and works. Without this, one
+# receipt survives unlimited wrong guesses at three seconds each, which is about
+# twenty-nine thousand a day against a six-digit code.
+mfa_receipt_failures = SharedFailureCount("mfa:receipt", seconds=lambda: 300.0, limit=lambda: 10)
 # One address, three messages in fifteen minutes, whoever asks for them.
 #
 # This is not only about mail volume. It is what bounds how many live reset links

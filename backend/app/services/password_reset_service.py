@@ -40,6 +40,11 @@ def request(session: Session, *, email: str) -> None:
     if user is None:
         logging.getLogger("app.auth").info("password_reset_requested_unknown_address")
         return
+    # Expired rows are dropped here rather than on a timer, because a row exists
+    # only because somebody asked for a link: minting is the only moment this
+    # table grows, and it is the moment worth paying for. If nobody asks again the
+    # table stops growing, and the rows left in it are already dead.
+    purge_expired(session)
     token = secrets.token_urlsafe(32)
     # One live link per person at a time: asking again makes the older one dead.
     # Otherwise every accepted request leaves another working link in the mailbox
@@ -96,7 +101,7 @@ def confirm(session: Session, *, token: str, password: str) -> User:
 
 
 def purge_expired(session: Session) -> int:
-    """Drop spent and expired rows. Not scheduled; a command may call it."""
+    """Drop expired rows. Called on every mint, which is when the table grows."""
     cutoff = _now()
     rows = session.scalars(
         select(PasswordReset).where(PasswordReset.expires_at <= cutoff)

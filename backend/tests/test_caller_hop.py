@@ -84,13 +84,15 @@ def test_a_login_with_no_derivable_caller_is_still_metered(client: TestClient, m
     client.post("/api/auth/register", json={"email": "asha@example.com", "password": PASSWORD})
     monkeypatch.setattr(auth_router, "_client_ip", lambda request: None)
 
+    # The budget is read before the failure is counted, so fifty failures are
+    # answered and the fifty-first is the one refused.
     statuses = [
         client.post("/api/auth/login", json={"email": "asha@example.com", "password": WRONG}).status_code
-        for _ in range(50)
+        for _ in range(51)
     ]
 
-    assert statuses[:49] == [401] * 49
-    assert statuses[49] == 429
+    assert statuses[:50] == [401] * 50
+    assert statuses[50] == 429
 
 
 def test_the_log_line_carries_the_peer_the_header_and_the_key(client: TestClient, proxy_in_front) -> None:

@@ -101,3 +101,80 @@ def test_the_account_itself_is_never_a_refusal_key(client: TestClient, db_sessio
     # No refusal bucket exists for the account at all: the count only drives a delay.
     assert login_account_failures.retry_after(db_session, "asha@example.com") == 0
     assert login_address_failures.retry_after(db_session, "203.0.113.13") == 0  # 12 of 50
+
+
+def test_a_successful_sign_in_does_not_clear_the_callers_budget(
+    client: TestClient, db_session, monkeypatch
+) -> None:
+    """One working account must not be a way to wipe the caller's own budget.
+
+    Clearing the address typed on success is right, so a person's typos do not
+    follow them. Clearing the caller would let anyone with one account sign in,
+    reset their own counter, and go on guessing other accounts for ever.
+    """
+    from app.core import rate_limit
+
+    # The test client's peer is its own name, so it has to be the trusted proxy
+    # for the forwarded header to be the caller, as it is in the other key tests.
+    real = rate_limit.is_trusted_proxy
+    monkeypatch.setattr(
+        rate_limit, "is_trusted_proxy", lambda host: True if host == "testclient" else real(host)
+    )
+    sign_up(client)
+    caller = {"X-Forwarded-For": "203.0.113.29"}
+    for _ in range(3):
+        client.post(
+            "/api/auth/login",
+            json={"email": "asha@example.com", "password": WRONG},
+            headers=caller,
+        )
+    assert login_address_failures.failures(db_session, "203.0.113.29") == 3
+
+    signed_in = client.post(
+        "/api/auth/login",
+        json={"email": "asha@example.com", "password": PASSWORD},
+        headers=caller,
+    )
+    assert signed_in.status_code == 200
+
+    assert login_address_failures.failures(db_session, "203.0.113.29") == 3
+    # The address typed is cleared, which is the half that should be.
+    assert login_account_failures.failures(db_session, "asha@example.com") == 0
+
+
+def test_the_fiftieth_failure_is_answered_and_the_fifty_first_is_refused(
+    client: TestClient, monkeypatch
+) -> None:
+    """The number in the setting is the number of guesses a caller gets.
+
+    Reading the budget before counting the failure is what makes that true. The
+    other order answers the fiftieth with a 429, which is one guess fewer than
+    the setting says and one more than nothing.
+    """
+    from app.core import rate_limit
+    from app.core.config import get_settings
+
+    real = rate_limit.is_trusted_proxy
+    monkeypatch.setattr(
+        rate_limit, "is_trusted_proxy", lambda host: True if host == "testclient" else real(host)
+    )
+    limit = get_settings().login_address_max_failures
+    caller = {"X-Forwarded-For": "203.0.113.31"}
+
+    statuses = [
+        client.post(
+            "/api/auth/login",
+            json={"email": f"nobody{index}@example.com", "password": WRONG},
+            headers=caller,
+        ).status_code
+        for index in range(limit)
+    ]
+    assert set(statuses) == {401}, f"every one of the {limit} should have been answered"
+
+    refused = client.post(
+        "/api/auth/login",
+        json={"email": "one-more@example.com", "password": WRONG},
+        headers=caller,
+    )
+    assert refused.status_code == 429
+    assert int(refused.headers["Retry-After"]) >= 1
