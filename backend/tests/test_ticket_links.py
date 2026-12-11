@@ -347,3 +347,47 @@ def test_a_link_is_not_minted_for_an_event_that_has_started(
     assert refused.json()["error"]["message"] == (
         "This event has already started, so the ticket cannot be admitted."
     )
+
+
+def test_the_link_lives_to_the_event_not_to_a_flat_week(
+    client: TestClient, booking: dict, link_keys, db_session
+) -> None:
+    """The booking's event is in 2030; a seven-day pass would be dead long before it.
+
+    A flat week expired tickets for events further out than a week, so a customer
+    with a confirmed booking was refused at the door by a link that had quietly
+    stopped working.
+    """
+    issued = ticket_link_service.issue(db_session, booking_id=booking["id"])
+
+    event_starts = datetime(2030, 1, 1, 18, 30, tzinfo=timezone.utc)
+    assert issued.expires_at >= event_starts
+    assert issued.expires_at > datetime.now(timezone.utc) + timedelta(days=7)
+
+
+def test_a_link_for_a_near_event_still_outlives_the_booking(
+    client: TestClient, admin_headers: dict, user_headers: dict, link_keys, db_session
+) -> None:
+    starts_at = datetime.now(timezone.utc) + timedelta(hours=2)
+    event = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "KATA-LINK-SOON",
+            "name": "Soon Night",
+            "venue": "Bengaluru",
+            "category": "concert",
+            "starts_at": starts_at.isoformat(),
+            "ticket_price": "100.00",
+            "seats_total": 5,
+        },
+    ).json()
+    booking = client.post(
+        f"/api/events/{event['id']}/book", headers=user_headers, json={"tickets": 1}
+    ).json()
+
+    issued = ticket_link_service.issue(db_session, booking_id=booking["id"])
+
+    # Not before the event, and not a week past it either: the event is the end.
+    assert issued.expires_at >= starts_at
+    assert issued.expires_at <= starts_at + timedelta(minutes=1)

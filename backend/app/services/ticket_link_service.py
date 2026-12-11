@@ -124,10 +124,21 @@ def issue(session: Session, *, booking_id: uuid.UUID, ttl_minutes: int | None = 
         )
 
     settings = get_settings()
-    minutes = settings.ticket_link_minutes if ttl_minutes is None else ttl_minutes
     kid, key = _keyring()[0]
     issued_at = _now()
-    expires_at = issued_at + timedelta(minutes=minutes)
+    if ttl_minutes is not None:
+        # An explicit lifetime is the caller's business: the admin path and the
+        # tests both use it to mint a link that is deliberately short-lived.
+        expires_at = issued_at + timedelta(minutes=ttl_minutes)
+    else:
+        # Otherwise the pass lives to the event, not to a flat week. A flat week
+        # expired a ticket for a concert three weeks away while its owner was
+        # still holding a confirmed booking, and the door refused a ticket that
+        # was bought and paid for. The event's own start is the only moment this
+        # link stops being useful.
+        expires_at = _as_utc(event.starts_at) if event is not None else (
+            issued_at + timedelta(minutes=settings.ticket_link_minutes)
+        )
     jti = secrets.token_urlsafe(16)
 
     claims = {
