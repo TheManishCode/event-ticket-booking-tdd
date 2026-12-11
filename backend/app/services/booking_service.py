@@ -235,12 +235,20 @@ def list_for_user(session: Session, user_id: uuid.UUID) -> list[Booking]:
     return booking_repository.list_for_user(session, user_id)
 
 
-def list_for_event(session: Session, event_id: uuid.UUID) -> list[dict[str, object]]:
-    """Every booking for one event, with what happened to it and when.
+def list_for_event(
+    session: Session, event_id: uuid.UUID, *, limit: int = 50, offset: int = 0
+) -> tuple[list[dict[str, object]], int]:
+    """A page of one event's bookings, with what happened to each and when.
 
     The question a support conversation starts with is what happened to this
     booking, so this answers it in one row: its status, when it was made, when it
     was cancelled and by whom, and whether its ticket was ever admitted.
+
+    It answers a page at a time, and says how many there are in total, because a
+    popular event has thousands of bookings and a caller that asked for a list
+    without saying how long got all of them in one response. The follow-up
+    lookups (who cancelled it, whether it was admitted) run only for the rows on
+    the page, so the cost of a page does not grow with the size of the event.
     """
     from sqlalchemy import func, select
 
@@ -248,14 +256,21 @@ def list_for_event(session: Session, event_id: uuid.UUID) -> list[dict[str, obje
     from app.models.ticket_link import TicketLink
     from app.models.user import User as UserModel
 
+    total = session.scalar(
+        select(func.count()).select_from(Booking).where(Booking.event_id == event_id)
+    )
     rows = session.execute(
         select(Booking, UserModel.email)
         .join(UserModel, UserModel.id == Booking.user_id)
         .where(Booking.event_id == event_id)
-        .order_by(Booking.booked_at)
+        # Ordered by the moment of booking and then by id, so two bookings made in
+        # the same instant cannot swap places between one page and the next.
+        .order_by(Booking.booked_at, Booking.id)
+        .limit(limit)
+        .offset(offset)
     ).all()
     if not rows:
-        return []
+        return [], int(total or 0)
 
     ids = [booking.id for booking, _ in rows]
     cancelled_by = {
@@ -273,7 +288,7 @@ def list_for_event(session: Session, event_id: uuid.UUID) -> list[dict[str, obje
             .group_by(TicketLink.booking_id)
         ).all()
     )
-    return [
+    page = [
         {
             "id": booking.id,
             "user_email": email,
@@ -287,3 +302,4 @@ def list_for_event(session: Session, event_id: uuid.UUID) -> list[dict[str, obje
         }
         for booking, email in rows
     ]
+    return page, int(total or 0)
