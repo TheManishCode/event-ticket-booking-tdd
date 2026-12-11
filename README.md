@@ -147,6 +147,28 @@ does not publish a map of its own routes. Override the buyer with
 `SEED_USER_EMAIL` and `SEED_USER_PASSWORD`, and never reuse these values
 anywhere real.
 
+### Demonstration settings
+
+One setting exists only so a demonstration can be demonstrated. It is off unless
+it is set, and it has no place on a real deployment:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DEMO_ONLY_LOG_MAIL_BODIES` | unset, so off | Writes the full body of every outgoing message, password reset links included, to the log. |
+
+It exists because the app has no mail provider. The logging backend writes the
+recipient and the subject and deliberately not the body, and a reset token is
+stored only as a digest, so on a host with no provider nobody can complete a
+password reset, including the person it is for. With this set, the link appears
+in the log and the flow can be finished by hand.
+
+The hard rule: production will not boot with it set. With
+`ENVIRONMENT=production` the app refuses to start and the refusal names this
+setting, so a forgotten switch is a failed deploy rather than a quiet hole. When
+it is on, startup logs a warning saying what it means: anyone who can read those
+logs can reset any account. Set it on the demonstration service and nowhere
+else, and treat that service's logs as a mailbox.
+
 ### Without containers
 
 Use this route if you would rather run the pieces directly. It needs
