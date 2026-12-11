@@ -26,7 +26,8 @@ from app.core.errors import (
 from app.core.http import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import Reaper
-from app.routers import admin, ask, auth, bookings, events, holds, payments as payment_routes, ticket_links
+from app.routers import admin, ask, auth, bookings, events, holds, ticket_links
+from app.routers import payments as payment_routes
 from app.services import payments as payment_service
 
 
