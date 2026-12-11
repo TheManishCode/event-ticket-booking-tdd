@@ -9,9 +9,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
-from app.core.errors import AppError, app_error_handler, validation_error_handler
+from app.core.errors import (
+    AppError,
+    app_error_handler,
+    http_error_handler,
+    validation_error_handler,
+)
 from app.core.http import SecurityHeadersMiddleware
 from app.core.logging import configure_logging
 from app.core.reaper import HoldReaper
@@ -65,8 +71,17 @@ def _serve_frontend(app: FastAPI, dist: str, *, docs_served: bool) -> None:
     if os.path.isdir(assets):
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    @app.api_route(
+        "/{full_path:path}",
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        include_in_schema=False,
+    )
     async def spa(full_path: str, request: Request):
+        # A write to a path no route claims is a path that does not exist, not a
+        # method problem. Answering 405 here described a route that is not there,
+        # and a client parsing the envelope got FastAPI's bare `detail` instead.
+        if request.method not in ("GET", "HEAD"):
+            return _not_found()
         if full_path.startswith("api/") or full_path == "api":
             return _not_found()
         # A closed docs route must be absent, not answered with the shell: the
@@ -130,6 +145,9 @@ def create_app() -> FastAPI:
     # named, so a form can point at the field instead of saying "something went
     # wrong".
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    # A wrong method on a real path, and any refusal Starlette raises itself,
+    # answer in this API's envelope rather than FastAPI's bare `detail`.
+    app.add_exception_handler(StarletteHTTPException, http_error_handler)
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):

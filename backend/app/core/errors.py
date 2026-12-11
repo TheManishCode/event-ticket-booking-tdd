@@ -2,6 +2,7 @@
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
 class AppError(Exception):
@@ -27,6 +28,78 @@ class AppError(Exception):
         if self.details:
             body["details"] = self.details
         return {"error": body}
+
+
+_NOT_FOUND = ("NOT_FOUND", "That endpoint does not exist.")
+
+
+def _every_route(routes, depth: int = 0):
+    """Every route, including the ones a mounted router keeps inside itself."""
+    for route in routes:
+        yield route
+        inner = getattr(route, "routes", None)
+        if inner and depth < 4:
+            yield from _every_route(inner, depth + 1)
+
+
+def _methods_this_path_accepts(request: Request, path: str) -> str:
+    """The methods a real route on this path takes.
+
+    Starlette raises 405 without telling the caller what would have worked, so the
+    route table is asked directly: a PARTIAL match is a route whose path fits and
+    whose method does not.
+    """
+    accepted: set[str] = set()
+    for route in _every_route(getattr(request.app, "routes", [])):
+        try:
+            # TRACE is not offered by any route, so every path that fits comes
+            # back PARTIAL and its methods are the answer.
+            match, _ = route.matches({"type": "http", "path": path, "method": "TRACE"})
+        except (AttributeError, KeyError, TypeError):
+            continue
+        if getattr(match, "name", "") == "PARTIAL":
+            accepted |= set(getattr(route, "methods", None) or set())
+    accepted.discard("HEAD")
+    accepted.discard("OPTIONS")
+    return ", ".join(sorted(accepted))
+
+
+async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Starlette's own refusals, in the same envelope as every other failure.
+
+    Without this, a wrong method answers `{"detail": "Method Not Allowed"}` while
+    every other failure answers `{"error": {...}}`, so a client that reads the
+    envelope gets nothing readable on exactly the request that went wrong. The
+    status is kept, and a 405 names the methods the path does accept instead of
+    leaving the caller to guess.
+    """
+    headers = dict(exc.headers or {})
+    if exc.status_code == 405:
+        # Header names keep whatever case the raiser used, so look for both.
+        listed = (
+            headers.get("allow")
+            or headers.get("Allow")
+            or _methods_this_path_accepts(request, request.url.path)
+        )
+        allowed = ", ".join(part.strip() for part in listed.split(",") if part.strip())
+        message = (
+            f"That address does not accept this method. It accepts {allowed}."
+            if allowed
+            else "That address does not accept this method."
+        )
+        return JSONResponse(
+            status_code=405,
+            content={"error": {"code": "METHOD_NOT_ALLOWED", "message": message}},
+            headers=headers,
+        )
+    if exc.status_code == 404:
+        code, message = _NOT_FOUND
+        return JSONResponse(status_code=404, content={"error": {"code": code, "message": message}})
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": f"HTTP_{exc.status_code}", "message": str(exc.detail)}},
+        headers=headers,
+    )
 
 
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
