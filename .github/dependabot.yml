@@ -1,0 +1,49 @@
+# Dependency updates, so a pinned version does not quietly become a vulnerable one.
+#
+# Two ecosystems, weekly, grouped: a kata that opens twelve pull requests a week
+# gets its updates turned off within a month, which is worse than no automation.
+# Patch and minor bumps arrive as one pull request per ecosystem; a major bump
+# gets its own, because that is the one that needs reading.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    groups:
+      backend-patch-and-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    labels: ["dependencies", "backend"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    groups:
+      frontend-patch-and-minor:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    labels: ["dependencies", "frontend"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  # The workflows themselves run with the repository's token, so a stale action
+  # is a supply-chain question rather than a convenience one.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "chore(ci)"

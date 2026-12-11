@@ -38,12 +38,10 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Scan dependencies for known vulnerabilities
-        # dnspython is pulled in by email-validator's optional deliverability check.
-        # Both advisories have no released fix: they name 2.9.0 and 2.9.2, and the
-        # newest release on PyPI is 2.8.0. The API validates address syntax and
-        # never performs DNS deliverability checks, so the affected code paths are
-        # not reachable here. Tracked in docs/improvements.md; remove these flags
-        # when a fixed release exists.
+        # Two dnspython advisories are accepted risk, not oversights. Each one,
+        # why it is unreachable here, and the condition that would let the flag go
+        # is written down in docs/accepted-risk.md. Both name fixed versions that
+        # do not exist on PyPI, and the API never resolves DNS.
         run: >-
           pip-audit -r requirements.txt
           --ignore-vuln GHSA-45c3-73f7-pv4m
