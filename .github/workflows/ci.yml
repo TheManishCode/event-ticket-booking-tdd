@@ -107,6 +107,16 @@ jobs:
           curl -sf -X POST http://localhost:5173/api/auth/login \
             -H 'Content-Type: application/json' \
             -d '{"email":"asha@kata.dev","password":"user-password-123"}' | grep -q access_token
+      - name: The running image reports the commit it was built from
+        # The build refuses to ship an image it cannot stamp; this refuses to pass
+        # one that stamps itself wrongly. Read it back from the container and
+        # compare with the commit being built, and fail on absent or malformed too.
+        env:
+          BUILT_COMMIT: ${{ github.sha }}
+        run: |
+          stamp="$(curl -fsS http://localhost:8000/version)"
+          echo "stamp: $stamp"
+          python3 backend/scripts/check_build_stamp.py --stamp "$stamp" --expect "$BUILT_COMMIT"
       - name: The demo events were seeded
         run: |
           count=$(curl -sf 'http://localhost:5173/api/events' | grep -o '"event_code"' | wc -l)
