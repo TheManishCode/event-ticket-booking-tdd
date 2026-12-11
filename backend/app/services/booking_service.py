@@ -13,7 +13,7 @@ from app.models.booking import STATUS_CANCELLED, STATUS_CONFIRMED, Booking
 from app.models.event import Event
 from app.models.user import User
 from app.repositories import booking_repository, event_repository
-from app.services import change_log, hold_service, ticket_limits
+from app.services import change_log, hold_service, payments, ticket_limits
 
 logger = logging.getLogger("app.booking")
 
@@ -140,7 +140,54 @@ def cancel(session: Session, *, user_id: uuid.UUID, booking_id: uuid.UUID) -> Bo
     event_repository.return_seats(session, event.id, booking.tickets)
     session.commit()
     session.refresh(booking)
+    # Money moves after the cancellation is committed, and only for a booking that
+    # was actually paid for. The order matters: the seat is the customer's to get
+    # back whatever the gateway does, so a refund that cannot be made must not
+    # hold the cancellation hostage. It is recorded and logged instead.
+    _refund_if_paid(booking)
     return booking
+
+
+def _refund_if_paid(booking: Booking) -> None:
+    """Give the money back through the seam, and say plainly when it did not work.
+
+    Three outcomes, all of them written down:
+    - nothing to refund: the booking carries no payment reference, because no
+      provider was configured when it was made. Logged at info; no money moved and
+      none is owed by this app.
+    - refunded: the seam accepted it. The reference is logged.
+    - refused or failed: the gateway declined, or raised. The cancellation stands,
+      the seat is already back, and this logs at error with the amount and the
+      reference so the money owed is findable rather than lost in a dropped
+      response. A retry is a support action against that log line, not a second
+      cancel: cancelling again answers ALREADY_CANCELLED.
+    """
+    reference = booking.payment_reference
+    if not reference:
+        logger.info("refund_not_needed booking_id=%s reason=not_paid_through_a_gateway", booking.id)
+        return
+    amount = booking.total_price
+    try:
+        result = payments.refund(reference, amount)
+    except Exception:  # noqa: BLE001 - a refund that raised is a refund that did not happen
+        logger.exception("refund_failed booking_id=%s reference=%s amount=%s", booking.id, reference, amount)
+        return
+    if result.reference is None:
+        logger.error(
+            "refund_failed booking_id=%s reference=%s amount=%s reason=%s",
+            booking.id,
+            reference,
+            amount,
+            result.reason or "no reference returned",
+        )
+        return
+    logger.info(
+        "refund_made booking_id=%s reference=%s amount=%s refund_reference=%s",
+        booking.id,
+        reference,
+        amount,
+        result.reference,
+    )
 
 
 def cancel_as_admin(session: Session, *, actor: User, booking_id: uuid.UUID, reason: str) -> Booking:

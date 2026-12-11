@@ -1,10 +1,16 @@
 """Booking, cancellation and the rules that protect the seat inventory."""
 
+import logging
+import uuid
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.security import hash_password
+from app.models.booking import Booking
 from app.models.user import ROLE_ADMIN, User
+from app.services import payments
 from tests.second_factor import enrol as _second_factor
 
 
@@ -313,3 +319,103 @@ def test_zero_and_negative_tickets_are_refused_not_treated_as_one(
 
     assert response.status_code == 422
     assert client.get(f"/api/events/{event['id']}").json()["seats_available"] == 10
+
+
+# --- a cancelled paid booking gets its money back through the seam ------------
+#
+# The gateway is a recording stub, never a live one: these tests prove the call
+# path and what happens when it fails, which is all that can be proved before a
+# provider is chosen. What they cannot prove is that a real provider pays out.
+
+
+class _RefundRaises:
+    """A gateway whose refund blows up, the way a network failure would."""
+
+    def charge(self, intent):  # pragma: no cover - not used on this path
+        raise AssertionError("this test never charges")
+
+    def refund(self, reference, amount):
+        raise TimeoutError("the gateway did not answer")
+
+
+class _RefundRefused:
+    """A gateway that answers, and says the refund did not go through."""
+
+    def charge(self, intent):  # pragma: no cover - not used on this path
+        raise AssertionError("this test never charges")
+
+    def refund(self, reference, amount):
+        return payments.RefundResult(reference=None, amount=amount, reason="card expired")
+
+
+@pytest.fixture
+def paid_booking(client: TestClient, user_headers: dict, event: dict, db_session) -> dict:
+    """A booking that carries a payment reference, as a paid one does."""
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 2}, headers=user_headers).json()
+    row = db_session.get(Booking, uuid.UUID(booking["id"]))
+    row.payment_reference = "ch_paid_123"
+    db_session.commit()
+    return booking
+
+
+@pytest.fixture
+def gateway():
+    def install(gateway):
+        payments.set_gateway(gateway)
+        return gateway
+
+    yield install
+    payments.set_gateway(None)
+
+
+def test_cancelling_a_paid_booking_refunds_the_whole_charge(
+    client: TestClient, user_headers: dict, paid_booking: dict, gateway
+) -> None:
+    recorder = gateway(payments.RecordingGateway())
+
+    response = client.post(f"/api/bookings/{paid_booking['id']}/cancel", headers=user_headers)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert recorder.refunds == [("ch_paid_123", Decimal(paid_booking["total_price"]))]
+
+
+def test_a_refund_that_raises_still_cancels_and_is_logged_as_unpaid(
+    client: TestClient, user_headers: dict, paid_booking: dict, gateway, caplog
+) -> None:
+    gateway(_RefundRaises())
+
+    with caplog.at_level(logging.ERROR, logger="app.services.booking_service"):
+        response = client.post(f"/api/bookings/{paid_booking['id']}/cancel", headers=user_headers)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+    assert "refund_failed" in caplog.text
+    assert "ch_paid_123" in caplog.text
+
+
+def test_a_refund_the_gateway_refuses_is_logged_not_swallowed(
+    client: TestClient, user_headers: dict, paid_booking: dict, gateway, caplog
+) -> None:
+    gateway(_RefundRefused())
+
+    with caplog.at_level(logging.ERROR, logger="app.services.booking_service"):
+        response = client.post(f"/api/bookings/{paid_booking['id']}/cancel", headers=user_headers)
+
+    assert response.status_code == 200
+    assert "refund_failed" in caplog.text
+    assert "card expired" in caplog.text
+
+
+def test_a_booking_that_was_never_paid_asks_no_one_for_a_refund(
+    client: TestClient, user_headers: dict, event: dict, gateway, caplog
+) -> None:
+    recorder = gateway(payments.RecordingGateway())
+    booking = client.post(f"/api/events/{event['id']}/book", json={"tickets": 1}, headers=user_headers).json()
+
+    with caplog.at_level(logging.INFO, logger="app.services.booking_service"):
+        response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=user_headers)
+
+    assert response.status_code == 200
+    assert recorder.refunds == []
+    assert "refund_not_needed" in caplog.text
