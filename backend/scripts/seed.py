@@ -178,6 +178,16 @@ def main() -> int:
     admin, admin_outcome = _ensure_user(session, admin_email, admin_password, ROLE_ADMIN)
     if admin_outcome == PASSWORD_MISMATCH:
         _report_mismatch(logger, admin_email, ROLE_ADMIN, "SEED_ADMIN_PASSWORD")
+    if admin.mfa_enabled_at is None:
+        # The admin routes need a session that proved a second factor, so a fresh
+        # administrator can sign in and do nothing else. Say it here rather than
+        # letting it look like a broken deploy, and enrol nothing on their behalf:
+        # the secret belongs to their phone, not to this script.
+        print(
+            f"seed: administrator {admin.email} has no second factor yet. Sign in, open "
+            "Security, and set up an authenticator; the admin routes answer "
+            "MFA_REQUIRED_FOR_ADMIN until then."
+        )
 
     now = datetime.now(timezone.utc)
     demo_events = [

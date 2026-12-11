@@ -180,3 +180,21 @@ def test_an_existing_demo_event_placed_at_the_wrong_hour_is_retimed(seed_into, m
         r.getMessage() for r in caplog.records if r.getMessage().startswith("seed_event_retimed")
     )
     assert "KATA-MUSIC-01" in line
+
+
+def test_a_fresh_administrator_is_told_to_enrol_a_second_factor(
+    seed_into, capsys, monkeypatch
+) -> None:
+    """The admin routes refuse a session that proved no second factor, so say so.
+
+    A deploy log that says nothing leaves the operator with a password that signs
+    in and an account that can do nothing, which reads as a broken deploy.
+    """
+    monkeypatch.setenv("SEED_ADMIN_EMAIL", "first-admin@kata.dev")
+    monkeypatch.setenv("SEED_ADMIN_PASSWORD", "admin password phrase")
+
+    assert seed.main() == 0
+
+    out = capsys.readouterr().out
+    assert "first-admin@kata.dev has no second factor yet" in out
+    assert "MFA_REQUIRED_FOR_ADMIN" in out

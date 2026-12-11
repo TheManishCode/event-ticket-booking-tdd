@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     # the seat counter or the idempotency table.
     booking_rate_limit_requests: int = 30
     booking_rate_limit_window_seconds: int = 60
+    # The passwords already in a leak corpus are refused even when they are long,
+    # which is the part a common-password list cannot do. k-anonymity: only the
+    # first five characters of the hash leave this process. On by default; the two
+    # knobs below turn it off and bound how long a sign-up waits for it.
+    breach_check_enabled: bool = True
+    breach_check_timeout_seconds: float = 2.0
     public_rate_limit_requests: int = 30
     public_rate_limit_window_seconds: int = 60
     # Addresses whose X-Forwarded-For header is believed: a proxy on the compose

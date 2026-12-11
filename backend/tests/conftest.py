@@ -75,6 +75,23 @@ def engine(database_url: str):
 
 
 @pytest.fixture(autouse=True)
+def no_breach_check(monkeypatch):
+    """Keep the suite off the network: the breach check has its own tests.
+
+    It is on in production and it makes an outbound request per password set, so a
+    test that reaches it either waits for the timeout or depends on somebody
+    else's service being up. The tests that are about the check turn it back on and
+    answer the request themselves.
+    """
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("BREACH_CHECK_ENABLED", "false")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def no_login_pause(monkeypatch):
     """The progressive delay is a real sleep in production and a recorded value in tests.
 

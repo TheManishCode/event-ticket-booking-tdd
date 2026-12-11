@@ -2,7 +2,13 @@
 
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
+
+from app.core.passwords import (
+    refuse_if_breached,
+    refuse_if_common,
+    refuse_if_predictable,
+)
 
 # NIST SP 800-63B-4: fifteen characters for a single-factor password, and no
 # composition rules beyond that length.
@@ -21,6 +27,22 @@ class RegisterRequest(BaseModel):
 
     _email_is_trimmed = field_validator("email", mode="before")(_trimmed_email)
 
+    @field_validator("password")
+    @classmethod
+    def _password_is_acceptable(cls, value: str, info: ValidationInfo) -> str:
+        """All three checks on the field, so the refusal lands on the field.
+
+        A model-level validator raises an error with no field attached, and the API
+        answers "check the highlighted fields" with nothing highlighted: the person
+        typing gets no reason. Keeping it on the password field means the message
+        reaches the form.
+        """
+        refuse_if_common(value)
+        email = info.data.get("email")
+        refuse_if_predictable(value, email=str(email) if email else None)
+        refuse_if_breached(value)
+        return value
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -38,6 +60,14 @@ class PasswordResetRequest(BaseModel):
 class PasswordResetConfirm(BaseModel):
     token: str = Field(min_length=1, max_length=512)
     password: str = Field(min_length=MINIMUM_PASSWORD_LENGTH, max_length=MAXIMUM_PASSWORD_LENGTH)
+
+    @field_validator("password")
+    @classmethod
+    def _password_is_acceptable(cls, value: str) -> str:
+        refuse_if_common(value)
+        refuse_if_predictable(value)
+        refuse_if_breached(value)
+        return value
 
 
 class MfaSetupResponse(BaseModel):
