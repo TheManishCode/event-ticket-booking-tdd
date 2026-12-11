@@ -162,7 +162,21 @@ def _spend(window, session: Session, keys: list[str]) -> int:
     """
     spent = 0
     for key in keys:
-        retry_after = window.hit(session, key)
+        try:
+            retry_after = window.hit(session, key)
+        except Exception:
+            # A budget that cannot be counted is a budget that is not there, and
+            # the moment the store is unavailable is the moment the guard is
+            # worth most. Answering "allowed" here would make the limiter fail
+            # open exactly under the load it exists for, so the request is
+            # refused instead: a caller loses one retry, the address keeps its
+            # three messages.
+            logging.getLogger("app.auth").exception("rate_limit_store_failed key=%s", key)
+            raise AppError(
+                "rate_limit_unavailable",
+                "This is not available right now. Try again shortly.",
+                503,
+            ) from None
         spent = window.spent(session, key)
         if retry_after:
             raise AppError(*_throttled(retry_after), 429, headers={"Retry-After": str(retry_after)})
@@ -375,7 +389,8 @@ def request_password_reset(
     address_keys = _address_keys("reset", request)
     # The budget that protects the person is the one keyed on the address being
     # written to: three messages in fifteen minutes, whether they come from one
-    # network or twenty.
+    # network or twenty. What it really bounds is how many live links exist for
+    # one person at a time, which is why it stays even when mail is wired up.
     email_keys = [f"reset:email:{payload.email.strip().lower()}"]
     # Both budgets are counted in the database, not in this process: a host that
     # runs two processes must not hand out two budgets, and a dictionary does.

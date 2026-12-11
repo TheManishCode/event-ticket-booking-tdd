@@ -165,9 +165,10 @@ booking_limiter = SlidingWindowLimiter(
 )
 
 
-def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+def _networks(value: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """Parse a comma-separated list of ranges, skipping anything that is not one."""
     networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    for chunk in get_settings().trusted_proxies.split(","):
+    for chunk in value.split(","):
         chunk = chunk.strip()
         if not chunk:
             continue
@@ -178,13 +179,27 @@ def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     return networks
 
 
-def is_trusted_proxy(host: str) -> bool:
-    """Is this peer a proxy whose forwarded header we should believe?"""
+def _in(value: str, networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network]) -> bool:
     try:
-        address = ipaddress.ip_address(host.strip())
+        address = ipaddress.ip_address(value.strip())
     except ValueError:
         return False
-    return any(address.version == network.version and address in network for network in _trusted_networks())
+    return any(address.version == network.version and address in network for network in networks)
+
+
+def is_trusted_proxy(host: str) -> bool:
+    """Is this peer one of our own proxies, whose forwarded header we should believe?"""
+    return _in(host, _networks(get_settings().trusted_proxies))
+
+
+def is_edge_proxy(host: str) -> bool:
+    """Is this one of the published addresses of the edge in front of us?
+
+    Cloudflare's ranges by default, from `edge_ip_ranges`. An edge is not ours,
+    but it is a proxy that appends the address it saw, so a request that reached
+    us through one has a hop we can read.
+    """
+    return _in(host, _networks(get_settings().edge_ip_ranges))
 
 
 def normalise_hop(hop: str) -> str | None:
@@ -221,43 +236,66 @@ def caller_key(
     forwarded_for: str | None,
     *,
     trusted: Callable[[str], bool] | None = None,
+    edge: Callable[[str], bool] | None = None,
+    named_by_edge: str | None = None,
 ) -> str | None:
     """The address a request is metered against, or None when it cannot be known.
 
-    Behind a proxy every request shares one socket peer, so metering the peer
-    would put every visitor in a single bucket. The header is the way out, but
-    only the part of it this app can believe: walk in from the right and take
-    the first hop that is not itself a trusted proxy. Everything further left
-    was written by the client and can say anything, so a forged value cannot
-    move a caller into someone else's budget.
+    Three cases, and only one of them reads a header:
+
+    * The peer is neither our proxy nor a published edge. Then the peer is the
+      caller, and a header it wrote can say anything, so nothing in it is read.
+      Metering the header here would let one caller choose its own bucket.
+    * The peer is our proxy and the nearest hop it recorded is a published edge.
+      "Nearest hop" is the rightmost entry in X-Forwarded-For, not the socket
+      peer: on this host the peer is a private Render address and the edge is one
+      entry to its left. The edge overwrites the address header with the client it
+      was serving, so that value is the caller. It is the one header in the chain
+      the client cannot write.
+    * Otherwise the chain is walked from the right, and the first hop that is
+      neither ours nor an edge is the caller. Everything further left was written
+      by the client.
 
     None means the address genuinely is not knowable: no peer at all, or a chain
-    of proxies with nothing but proxies in it. That is returned rather than a
-    placeholder because a placeholder is one bucket shared by every caller on
-    the internet, and a single script could then refuse everyone. Callers that
-    meter by address must skip it when this is None and lean on the per-account
-    budgets instead.
+    of nothing but proxies. That is returned rather than a placeholder because a
+    placeholder is one bucket shared by every caller on the internet, and a
+    single script could then refuse everyone. Callers that meter by address must
+    skip it when this is None and lean on the shared unattributed budget instead.
     """
-    decide = trusted or is_trusted_proxy
+    is_ours = trusted or is_trusted_proxy
+    is_edge = edge or is_edge_proxy
+    # A peer that will not parse as an address is still a stable name for the
+    # connection (a test client, a unix socket), so it is used as itself rather
+    # than thrown away. Dropping it would hand that connection a shared budget or
+    # none at all, and the second is a free pass.
+    mine = normalise_hop(peer) or (peer.strip() or None)
+    if mine is None:
+        return None
     hops = [
         address
         for address in (normalise_hop(hop) for hop in (forwarded_for or "").split(","))
         if address
     ]
-    if peer and decide(peer):
-        for hop in reversed(hops):
-            if not decide(hop):
-                return hop
-        return None
-    if not peer:
-        return None
-    return peer
+    if not is_ours(mine) and not is_edge(mine):
+        return mine
+    if hops and is_edge(hops[-1]):
+        named = normalise_hop(named_by_edge or "")
+        if named is not None and not is_edge(named) and not is_ours(named):
+            return named
+    for hop in reversed(hops):
+        if not is_ours(hop) and not is_edge(hop):
+            return hop
+    return None
 
 
 def caller_address(request: Request) -> str | None:
-    """The caller address for a request, honouring a trusted proxy in front."""
+    """The caller address for a request, honouring the proxy and the edge in front."""
     peer = request.client.host if request.client else ""
-    return caller_key(peer, request.headers.get("x-forwarded-for"))
+    return caller_key(
+        peer,
+        request.headers.get("x-forwarded-for"),
+        named_by_edge=request.headers.get(get_settings().edge_ip_header),
+    )
 
 
 def _per_caller_key(request: Request) -> str | None:

@@ -110,6 +110,23 @@ class Settings(BaseSettings):
     # network, Render's edge, a local reverse proxy. A public peer is never
     # trusted, so a header it sends cannot move it into another caller's budget.
     trusted_proxies: str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
+    # The header the platform in front of this app sets with the real client, and
+    # the ranges that platform publishes. The header is believed only when the
+    # nearest hop is one of those ranges, because a header is only worth as much
+    # as the proxy that wrote it: a client can write one too.
+    edge_ip_header: str = "cf-connecting-ip"
+    # A snapshot, and snapshots go stale: Cloudflare publishes the current list at
+    # https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. When
+    # it changes, set EDGE_IP_RANGES to the new list rather than editing this line.
+    # A stale list shows up as a caller= value in the reset log line that is an
+    # edge address instead of a client one, which is exactly how this bug looked.
+    edge_ip_ranges: str = (
+        "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,"
+        "108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,"
+        "162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,"
+        "2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,"
+        "2a06:98c0::/29,2c0f:f248::/32"
+    )
     # A request whose caller cannot be told apart is metered against one shared
     # budget rather than let through unmetered. This multiple of the per-caller
     # limit is what keeps that shared budget from refusing everybody at once.

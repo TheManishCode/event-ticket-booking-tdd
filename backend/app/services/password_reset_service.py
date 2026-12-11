@@ -10,7 +10,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -41,6 +41,16 @@ def request(session: Session, *, email: str) -> None:
         logging.getLogger("app.auth").info("password_reset_requested_unknown_address")
         return
     token = secrets.token_urlsafe(32)
+    # One live link per person at a time: asking again makes the older one dead.
+    # Otherwise every accepted request leaves another working link in the mailbox
+    # for its full thirty minutes, and nothing ever collects the expired ones.
+    # Killing the older link is easier to reason about than a sweeper, and it
+    # also keeps the table from growing a row per request for ever.
+    session.execute(
+        update(PasswordReset)
+        .where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))
+        .values(used_at=_now())
+    )
     session.add(
         PasswordReset(
             user_id=user.id,

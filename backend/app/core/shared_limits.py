@@ -53,8 +53,19 @@ class SharedSlidingWindow:
     def hit(self, session: Session, key: str) -> int:
         """Spend one request against this key; return 0 when allowed, else seconds to wait.
 
-        The lock is per key and held to the end of the request's transaction, so
-        the count this request reads is the count the next one will see.
+        The row is committed here, in this session but its own transaction,
+        before the caller does any work. Flushing it is not enough and looks
+        identical in a test: the request session is closed without a commit on
+        every path that answers without writing anything else, which rolls the
+        count back, so the next request reads zero and the budget is never spent.
+        That is what a live host showed: thirty-seven metered requests, an empty
+        table, and `spent=1` on every line.
+
+        The lock is per key and taken in this transaction, so the count this
+        request reads is the count the next one sees, and the lock is released by
+        the commit that makes the row visible. Committing here also commits
+        anything else the caller had pending in this session, which is why the
+        guard is called before the route writes anything.
         """
         locked = self._lock_key(key)
         session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:locked))"), {"locked": locked})
@@ -71,7 +82,7 @@ class SharedSlidingWindow:
             return max(1, int(seconds - (_now() - oldest).total_seconds()) + 1)
 
         session.add(RateLimitHit(key=locked, hit_at=_now()))
-        session.flush()
+        session.commit()
         return 0
 
 
@@ -90,4 +101,10 @@ reset_unattributed_window = SharedSlidingWindow(
     limit=lambda: get_settings().auth_max_attempts * get_settings().unattributed_limit_multiple,
 )
 # One address, three messages in fifteen minutes, whoever asks for them.
+#
+# This is not only about mail volume. It is what bounds how many live reset links
+# exist for one person at a time: three in a quarter of an hour, each good for
+# thirty minutes. Do not remove it when mail is wired up on the grounds that the
+# outbox is cheap; the thing being protected is the person's inbox and the number
+# of working links in it.
 reset_email_window = SharedSlidingWindow("reset:email", seconds=lambda: 900.0, limit=lambda: 3)
