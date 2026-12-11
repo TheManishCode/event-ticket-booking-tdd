@@ -11,11 +11,15 @@ import threading
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import Request
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import get_session
 from app.core.errors import AppError
+from app.core.shared_limits import booking_window, public_window
 
 
 class SlidingWindowLimiter:
@@ -306,7 +310,7 @@ def _per_caller_key(request: Request) -> str | None:
     return f"{request.url.path}:{address}"
 
 
-def public_rate_limit(request: Request) -> None:
+def public_rate_limit(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
     """Meter a public endpoint per caller address and per path.
 
     A dependency rather than middleware, so the routes that need no session say
@@ -319,7 +323,7 @@ def public_rate_limit(request: Request) -> None:
         # so rather than pretending.
         logging.getLogger("app.ratelimit").warning("public_rate_limit_no_caller_address")
         return
-    wait = public_limiter.retry_after(key)
+    wait = public_window.hit(session, key)
     if wait:
         raise AppError(
             "rate_limited",
@@ -327,16 +331,16 @@ def public_rate_limit(request: Request) -> None:
             429,
             headers={"Retry-After": str(wait)},
         )
-    public_limiter.record_failure(key)
 
 
-def booking_rate_limit(request: Request) -> None:
+
+def booking_rate_limit(request: Request, session: Annotated[Session, Depends(get_session)]) -> None:
     """Meter the ticket write endpoints per caller address and per path."""
     key = _per_caller_key(request)
     if key is None:
         logging.getLogger("app.ratelimit").warning("booking_rate_limit_no_caller_address")
         return
-    wait = booking_limiter.retry_after(key)
+    wait = booking_window.hit(session, key)
     if wait:
         raise AppError(
             "rate_limited",
@@ -344,4 +348,4 @@ def booking_rate_limit(request: Request) -> None:
             429,
             headers={"Retry-After": str(wait)},
         )
-    booking_limiter.record_failure(key)
+

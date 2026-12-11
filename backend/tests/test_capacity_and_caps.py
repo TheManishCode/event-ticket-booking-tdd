@@ -187,21 +187,19 @@ def test_the_booking_endpoint_is_metered_per_caller(client: TestClient, db_sessi
 
 
 def test_one_caller_spending_the_booking_budget_does_not_spend_another_s(
-    monkeypatch,
+    db_session,
 ) -> None:
     """A limiter keyed on the address, proved at the key rather than in prose."""
-    monkeypatch.setattr(rate_limit.booking_limiter, "_clock", lambda: 0.0)
-    rate_limit.booking_limiter.reset()
-    limit = rate_limit.booking_limiter._limit()
+    limit = rate_limit.get_settings().booking_rate_limit_requests
 
     def request_from(host: str) -> Request:
         return Request({"type": "http", "client": (host, 1234), "headers": [], "path": "/api/events/x/book"})
 
     for _ in range(limit):
-        rate_limit.booking_rate_limit(request_from("203.0.113.9"))
+        rate_limit.booking_rate_limit(request_from("203.0.113.9"), db_session)
     with pytest.raises(Exception) as refused:
-        rate_limit.booking_rate_limit(request_from("203.0.113.9"))
+        rate_limit.booking_rate_limit(request_from("203.0.113.9"), db_session)
     assert getattr(refused.value, "status_code", None) == 429
 
     # The next address still has its own full budget.
-    rate_limit.booking_rate_limit(request_from("203.0.113.10"))
+    rate_limit.booking_rate_limit(request_from("203.0.113.10"), db_session)

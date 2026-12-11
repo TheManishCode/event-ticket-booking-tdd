@@ -10,6 +10,7 @@ place in the window.
 
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
@@ -37,7 +38,13 @@ class SharedSlidingWindow:
         self._limit = limit
 
     def _lock_key(self, key: str) -> str:
-        return f"{self.name}:{key}"
+        """A fixed-width key, so a long path or token cannot overflow the column.
+
+        The key can be built from a request path, and a ticket link carries a
+        token in its path: a plain `name:key` was longer than the column and the
+        insert failed on the one endpoint whose path is a secret.
+        """
+        return f"{self.name}:{sha256(key.encode('utf-8')).hexdigest()}"
 
     def spent(self, session: Session, key: str) -> int:
         """How many requests this key has spent in the window, for the log line."""
@@ -86,6 +93,83 @@ class SharedSlidingWindow:
         return 0
 
 
+class SharedFailureCount:
+    """A count of failures per key inside a window, kept where every process sees it.
+
+    A count in one process is a count per process: two workers see half the
+    failures each, so the delay and the refusal they compute are each half of
+    what one process would have decided. Same table, same lock as the budgets.
+    """
+
+    def __init__(
+        self, name: str, *, seconds: Callable[[], float], limit: Callable[[], int] | None = None
+    ) -> None:
+        self.name = name
+        self._seconds = seconds
+        self._limit = limit
+
+    def _lock_key(self, key: str) -> str:
+        """A fixed-width key, so a long path or token cannot overflow the column."""
+        return f"{self.name}:{sha256(key.encode('utf-8')).hexdigest()}"
+
+    def _count(self, session: Session, key: str) -> int:
+        since = _now() - timedelta(seconds=float(self._seconds()))
+        return int(
+            session.execute(
+                select(func.count())
+                .select_from(RateLimitHit)
+                .where(RateLimitHit.key == self._lock_key(key), RateLimitHit.hit_at >= since)
+            ).scalar_one()
+        )
+
+    def failures(self, session: Session, key: str) -> int:
+        return self._count(session, key)
+
+    def record(self, session: Session, key: str) -> int:
+        """Record one failure and return how many the key has inside the window.
+
+        Committed here, in this session but its own transaction, for the same
+        reason `SharedSlidingWindow.hit` commits: a failed sign-in answers 401 by
+        raising, nothing commits on that path, and a flushed row is rolled back
+        when the session closes. The count would then read zero for ever, the
+        delay would never grow past its first step and the address budget would
+        never refuse. The lock is released by this commit, which is what makes the
+        failure visible to the next attempt.
+        """
+        locked = self._lock_key(key)
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:locked))"), {"locked": locked})
+        since = _now() - timedelta(seconds=float(self._seconds()))
+        session.execute(delete(RateLimitHit).where(RateLimitHit.key == locked, RateLimitHit.hit_at < since))
+        session.add(RateLimitHit(key=locked, hit_at=_now()))
+        session.commit()
+        return self._count(session, key)
+
+    def retry_after(self, session: Session, key: str) -> int:
+        """Seconds to wait when this key has spent its budget, else 0."""
+        if self._limit is None:
+            return 0
+        seconds = float(self._seconds())
+        since = _now() - timedelta(seconds=seconds)
+        spent = session.execute(
+            select(RateLimitHit.hit_at)
+            .where(RateLimitHit.key == self._lock_key(key), RateLimitHit.hit_at >= since)
+            .order_by(RateLimitHit.hit_at)
+        ).scalars().all()
+        if len(spent) < int(self._limit()):
+            return 0
+        return max(1, int(seconds - (_now() - spent[0]).total_seconds()) + 1)
+
+    def clear(self, session: Session, key: str) -> None:
+        """Forget a key's failures, used after a successful sign-in.
+
+        Committed too: the sign-in that clears them may answer without writing
+        anything else, and a clear that is rolled back leaves the next failure
+        reading a count that should have gone.
+        """
+        session.execute(delete(RateLimitHit).where(RateLimitHit.key == self._lock_key(key)))
+        session.commit()
+
+
 # One caller, ten reset requests in five minutes, however many processes answer.
 reset_caller_window = SharedSlidingWindow(
     "reset:ip",
@@ -99,6 +183,49 @@ reset_unattributed_window = SharedSlidingWindow(
     "reset:unattributed",
     seconds=lambda: float(get_settings().auth_attempt_window_seconds),
     limit=lambda: get_settings().auth_max_attempts * get_settings().unattributed_limit_multiple,
+)
+# One caller, ten sign-ups in five minutes.
+auth_caller_window = SharedSlidingWindow(
+    "auth:ip",
+    seconds=lambda: float(get_settings().auth_attempt_window_seconds),
+    limit=lambda: get_settings().auth_max_attempts,
+)
+# Refresh has its own budget and a much higher ceiling, because it protects
+# against a different thing. A sign-up is an account that should not exist; a
+# refresh is something a normal browser does on its own schedule and cannot
+# choose to slow down. Sharing one counter would let an eagerly refreshing client
+# stop people from signing up, and nobody would ever connect the two.
+# 120 in five minutes is one refresh every 2.5 seconds sustained: far above any
+# browser's own cadence (the access token lives 15 minutes, and twenty tabs
+# refreshing at once is a burst of twenty inside the window), and low enough that
+# a loop is stopped in seconds instead of running free.
+refresh_caller_window = SharedSlidingWindow(
+    "refresh:ip",
+    seconds=lambda: float(get_settings().auth_attempt_window_seconds),
+    limit=lambda: 120,
+)
+# One address, five sign-ups an hour.
+register_address_window = SharedSlidingWindow("register:email", seconds=lambda: 3600.0, limit=lambda: 5)
+# One caller, thirty booking writes a minute, and thirty public calls a minute.
+booking_window = SharedSlidingWindow(
+    "booking",
+    seconds=lambda: float(get_settings().booking_rate_limit_window_seconds),
+    limit=lambda: get_settings().booking_rate_limit_requests,
+)
+public_window = SharedSlidingWindow(
+    "public",
+    seconds=lambda: float(get_settings().public_rate_limit_window_seconds),
+    limit=lambda: get_settings().public_rate_limit_requests,
+)
+# Failures per address, so an address that is clearly guessing is answered 429.
+login_address_failures = SharedFailureCount(
+    "login:ip",
+    seconds=lambda: float(get_settings().login_address_window_seconds),
+    limit=lambda: get_settings().login_address_max_failures,
+)
+# Failures per address typed, which is what the progressive delay is computed from.
+login_account_failures = SharedFailureCount(
+    "login:email", seconds=lambda: float(get_settings().login_address_window_seconds)
 )
 # One address, three messages in fifteen minutes, whoever asks for them.
 #

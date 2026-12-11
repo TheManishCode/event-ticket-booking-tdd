@@ -11,11 +11,7 @@ from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.rate_limit import (
-    account_backoff,
-    address_failures,
     caller_address,
-    login_limiter,
-    register_email_limiter,
 )
 from app.core.security import (
     TOKEN_TYPE_ACCESS,
@@ -26,7 +22,16 @@ from app.core.security import (
     decode_token,
     get_current_user,
 )
-from app.core.shared_limits import reset_caller_window, reset_email_window, reset_unattributed_window
+from app.core.shared_limits import (
+    auth_caller_window,
+    login_account_failures,
+    login_address_failures,
+    refresh_caller_window,
+    register_address_window,
+    reset_caller_window,
+    reset_email_window,
+    reset_unattributed_window,
+)
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -183,6 +188,19 @@ def _spend(window, session: Session, keys: list[str]) -> int:
     return spent
 
 
+def _backoff_delay(failures: int) -> float:
+    """How long a caller waits after this many failures against one address typed.
+
+    Doubling from the first failure past the threshold and capped, exactly as the
+    in-process schedule decided it: the count is shared now, the shape is not.
+    """
+    settings = get_settings()
+    over = failures - settings.login_backoff_after
+    if over <= 0:
+        return 0.0
+    return min(settings.login_backoff_step_seconds * (2 ** (over - 1)), settings.login_backoff_max_seconds)
+
+
 def _count(limiter, keys: list[str]) -> None:
     """Spend one attempt against each key."""
     for key in keys:
@@ -228,10 +246,8 @@ def register(
 ) -> UserResponse:
     address_keys = _address_keys("register", request)
     email_keys = [f"register:email:{payload.email.strip().lower()}"]
-    _guard(login_limiter, address_keys)
-    _guard(register_email_limiter, email_keys)
-    _count(login_limiter, address_keys)
-    _count(register_email_limiter, email_keys)
+    _spend(auth_caller_window, session, address_keys)
+    _spend(register_address_window, session, email_keys)
     user = auth_service.register(session, email=payload.email, password=payload.password)
     return UserResponse.model_validate(user)
 
@@ -268,17 +284,19 @@ def login(
     try:
         user = auth_service.authenticate(session, email=payload.email, password=payload.password)
     except AppError:
-        delay = account_backoff.record_failure(account_key)
-        address_failures.record_failure(address_key)
-        wait = address_failures.retry_after(address_key)
+        # Both counts live in the database: a count kept in one process is half a
+        # count on a host with two, which is half a delay and half a budget.
+        delay = _backoff_delay(login_account_failures.record(session, account_key))
+        login_address_failures.record(session, address_key)
+        wait = login_address_failures.retry_after(session, address_key)
         if wait:
             logging.getLogger("app.auth").info("login_throttled reason=address_budget wait_seconds=%s", wait)
             raise AppError(*_throttled(wait), 429, headers={"Retry-After": str(wait)}) from None
         if delay:
             _pause(delay)
         raise
-    account_backoff.clear(account_key)
-    address_failures.clear(address_key)
+    login_account_failures.clear(session, account_key)
+    login_address_failures.clear(session, address_key)
     if user.mfa_enabled_at is not None:
         # The password was right, so there is nothing left to hide: the account
         # has a second factor, and this receipt can only be spent at the
@@ -302,8 +320,7 @@ def refresh(
     session rather than handing the thief a fresh pair.
     """
     address_keys = _address_keys("refresh", request)
-    _guard(login_limiter, address_keys)
-    _count(login_limiter, address_keys)
+    _spend(refresh_caller_window, session, address_keys)
     presented = _refresh_token_from(request, payload)
     if not presented:
         raise AppError("INVALID_TOKEN", "That token is not valid.", 401)

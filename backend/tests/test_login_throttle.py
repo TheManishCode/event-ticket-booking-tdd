@@ -11,7 +11,7 @@ import re
 
 from fastapi.testclient import TestClient
 
-from app.core.rate_limit import account_backoff, address_failures, login_limiter
+from app.core.shared_limits import login_account_failures, login_address_failures
 
 PASSWORD = "correct horse battery"
 WRONG = "definitely not the password"
@@ -91,14 +91,13 @@ def test_a_refusal_says_how_long_to_wait(client: TestClient) -> None:
     assert str(wait) in message
 
 
-def test_the_account_itself_is_never_a_refusal_key(client: TestClient) -> None:
+def test_the_account_itself_is_never_a_refusal_key(client: TestClient, db_session) -> None:
     """The account key drives a delay, never a refusal: that was the old lockout."""
     sign_up(client)
     for _ in range(12):
         attempt(client, "asha@example.com", WRONG, ip="203.0.113.13")
 
-    assert account_backoff.failures("login:email:asha@example.com") > 0
-    # No refusal bucket exists for the account at all: the limiter only ever holds
-    # the address budget and the public/booking budgets.
-    assert login_limiter.retry_after("login:email:asha@example.com") == 0
-    assert address_failures.retry_after("login:ip:203.0.113.13") == 0  # 12 of 50 used
+    assert login_account_failures.failures(db_session, "login:email:asha@example.com") > 0
+    # No refusal bucket exists for the account at all: the count only drives a delay.
+    assert login_account_failures.retry_after(db_session, "login:email:asha@example.com") == 0
+    assert login_address_failures.retry_after(db_session, "login:ip:203.0.113.13") == 0  # 12 of 50

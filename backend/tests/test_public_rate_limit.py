@@ -8,6 +8,7 @@ metered one.
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.core import rate_limit
 from app.core.config import get_settings
@@ -46,12 +47,15 @@ def test_ask_is_limited_per_address_and_says_when_to_come_back(client: TestClien
     assert int(blocked.headers["Retry-After"]) >= 1
 
 
-def test_the_window_reopens_after_it_passes(client: TestClient, clock) -> None:
+def test_the_window_reopens_after_it_passes(client: TestClient, db_session) -> None:
     for _ in range(3):
         client.post("/api/ask", json={"question": "how long do you hold seats for?"})
     assert client.post("/api/ask", json={"question": "how long do you hold seats for?"}).status_code == 429
 
-    clock["value"] += 61
+    # The budget is counted from rows in the database now, so the rows are what
+    # ages: moving them back past the window is what a minute of waiting does.
+    db_session.execute(text("UPDATE rate_limit_hits SET hit_at = hit_at - interval '61 seconds'"))
+    db_session.commit()
 
     assert client.post("/api/ask", json={"question": "how long do you hold seats for?"}).status_code == 200
 

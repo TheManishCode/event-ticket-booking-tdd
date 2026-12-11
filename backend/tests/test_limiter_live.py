@@ -17,6 +17,7 @@ from app.core.db import get_session
 from app.main import create_app
 from app.models.password_reset import PasswordReset
 from app.models.user import User
+from tests.counter_survival import assert_the_count_survives
 
 # Addresses from the live log. Six different ones appeared in one seven-second
 # burst from one client, because they are Cloudflare's edge, not the caller.
@@ -149,3 +150,68 @@ def test_a_newer_link_makes_the_older_one_dead(db_session) -> None:
     total = db_session.scalar(select(func.count()).select_from(PasswordReset))
     assert len(live) == 1
     assert total == 2
+
+
+# The four counter paths, all through the one helper. Each request below ends
+# without committing anything of its own, which is the shape that hid the fault
+# the first time: a 202 for an address with no account, a 401 for a wrong
+# password, a 401 for a token that is not one, and a 409 for an address that
+# already has an account.
+def test_a_reset_count_survives_the_request_that_spent_it(live_client, engine) -> None:
+    assert_the_count_survives(
+        engine,
+        lambda: live_client.post(
+            "/api/auth/password-reset/request", json={"email": "nobody@example.com"}
+        ),
+        rows=2,
+    )
+
+
+def test_a_sign_in_failure_count_survives_the_401(live_client, engine) -> None:
+    def wrong_password():
+        answer = live_client.post(
+            "/api/auth/login", json={"email": "nobody@example.com", "password": "not the password"}
+        )
+        assert answer.status_code == 401
+
+    assert_the_count_survives(engine, wrong_password, rows=2)
+
+
+def test_a_sign_up_count_survives_a_sign_up_that_creates_nothing(live_client, engine) -> None:
+    """A second sign-up for a known address answers 201 and writes no account.
+
+    That is the register path's early return: the counters are spent, the route
+    changes nothing, and nothing on the path commits them.
+    """
+    body = {"email": "asha@example.com", "password": "correct horse battery"}
+    live_client.post("/api/auth/register", json=body)
+    with engine.connect() as connection:
+        users_before = connection.execute(text("SELECT count(*) FROM users")).scalar_one()
+
+    def again():
+        assert live_client.post("/api/auth/register", json=body).status_code == 201
+
+    assert_the_count_survives(engine, again, rows=2)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == users_before
+
+
+def test_a_refresh_count_survives_the_401(live_client, engine) -> None:
+    def bad_token():
+        answer = live_client.post("/api/auth/refresh", json={"refresh_token": "not a token"})
+        assert answer.status_code == 401
+
+    assert_the_count_survives(engine, bad_token, rows=1)
+
+
+def test_a_ticket_link_longer_than_the_column_is_still_metered(live_client, engine) -> None:
+    """A path that carries a token is longer than the counter column allows.
+
+    The public endpoints are metered per path, and a redeem link puts a token in
+    the path, so the key is hundreds of characters. Storing it whole failed the
+    insert and took the endpoint down with a 500 the moment the row was committed
+    rather than flushed.
+    """
+    assert_the_count_survives(
+        engine, lambda: live_client.get("/api/tickets/" + "a" * 400), rows=1
+    )
