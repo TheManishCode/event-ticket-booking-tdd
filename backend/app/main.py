@@ -113,6 +113,12 @@ def create_app() -> FastAPI:
         settings.hold_enabled,
         settings.reaper_enabled,
     )
+    if settings.demo_only_log_mail_bodies:
+        logger.warning(
+            "DEMO_ONLY_LOG_MAIL_BODIES is on: every message this app sends is written to "
+            "this log in full, including password reset links. Anyone who can read these "
+            "logs can reset any account. This is for a demonstration host only."
+        )
 
     # The schema is a map of every route and payload, so it is served only in
     # development: outside it /docs, /redoc and /openapi.json do not exist.

@@ -11,6 +11,8 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core.config import get_settings
+
 
 @dataclass(frozen=True)
 class OutboundMessage:
@@ -28,9 +30,23 @@ class LoggingMailer:
 
     A log is not a mailbox: the subject and the recipient are enough to see the
     flow, and the body of a message to a person does not belong in a log file.
+
+    The one exception is a demonstration host, which has no provider and no
+    mailbox, so a reset link that is never delivered cannot be followed by
+    anybody, including the person it is for. `DEMO_ONLY_LOG_MAIL_BODIES` turns the
+    body on there and nowhere else: production refuses to start with it set, and
+    the startup line says so in as many words.
     """
 
     def send(self, message: OutboundMessage) -> None:
+        if get_settings().demo_only_log_mail_bodies:
+            logging.getLogger("app.mail").warning(
+                "mail_sent_demo_body to=%s subject=%s body=%s",
+                message.to,
+                message.subject,
+                message.body,
+            )
+            return
         logging.getLogger("app.mail").info(
             "mail_sent to=%s subject=%s", message.to, message.subject
         )

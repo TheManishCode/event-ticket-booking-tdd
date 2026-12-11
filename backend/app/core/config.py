@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     # Every answer from the reset endpoint is held until this much time has
     # passed, so a stopwatch cannot tell whether the address had an account.
     auth_response_floor_ms: int = 350
+    # Demo only, off by default, and refused outright in production. With this on,
+    # the logging mail backend writes the body of every message, which is the only
+    # way a person can complete a password reset on a host with no mail provider:
+    # the link never leaves the app and the token is stored as a digest. The name
+    # says what it is for so nobody can mistake it for a mail setting.
+    demo_only_log_mail_bodies: bool = False
     # A wrong password never locks an account: guessing by a stranger must not
     # cost the owner their sign-in. Repeated failures against one address slow
     # that address down, and a generous failure budget answers 429 once an
@@ -136,6 +142,12 @@ class Settings(BaseSettings):
             )
         if not self.ticket_link_key:
             raise RuntimeError("TICKET_LINK_KEY must be set when ENVIRONMENT=production.")
+        if self.demo_only_log_mail_bodies:
+            raise RuntimeError(
+                "DEMO_ONLY_LOG_MAIL_BODIES writes the body of every message, including "
+                "password reset links, to the log. It must be off when "
+                "ENVIRONMENT=production."
+            )
 
 
 @lru_cache
