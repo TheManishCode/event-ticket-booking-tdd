@@ -27,7 +27,6 @@ from app.core.shared_limits import (
     login_account_failures,
     login_address_failures,
     refresh_caller_window,
-    register_address_window,
     reset_caller_window,
     reset_email_window,
     reset_unattributed_window,
@@ -245,16 +244,29 @@ def _pad_response(started: float) -> None:
         _sleep(remaining)
 
 
-@router.post("/register", response_model=UserResponse, status_code=201)
+@router.post("/register", status_code=201)
 def register(
     payload: RegisterRequest, request: Request, session: Session = Depends(get_session)
-) -> UserResponse:
+) -> dict:
+    """Sign up. The answer is the same constant whether or not the address is known.
+
+    It used to return the account record, which handed an unauthenticated stranger
+    the id, the email, the role and whether a second factor was on for any address
+    that already had an account. The admin address is in the public README, so that
+    was a free description of the account worth attacking. The response now carries
+    nothing about any account: a new address and an existing one get these same two
+    fields, and the owner of an existing one is told by mail instead.
+    """
     address_keys = _address_keys(request)
-    email_keys = [payload.email.strip().lower()]
+    # Only the caller is metered here. A per-address budget would answer 429 for
+    # one address and 201 for another, which is the same oracle as the response
+    # body was: the caller learns whether the address has an account without
+    # ever reading a field. The address still gets a notice budget inside the
+    # service, but that budget only decides whether to send mail; it never
+    # changes the answer.
     _spend(auth_caller_window, session, address_keys)
-    _spend(register_address_window, session, email_keys)
-    user = auth_service.register(session, email=payload.email, password=payload.password)
-    return UserResponse.model_validate(user)
+    auth_service.register(session, email=payload.email, password=payload.password)
+    return {"status": "accepted"}
 
 
 @router.post("/login", response_model=TokenResponse | MfaChallengeResponse)

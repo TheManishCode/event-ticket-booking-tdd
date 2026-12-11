@@ -156,7 +156,13 @@ def test_registration_ignores_a_role_chosen_by_the_caller(client: TestClient) ->
     )
 
     assert response.status_code == 201
-    assert response.json()["role"] == "user"
+    # The answer no longer carries the account, so read the role from the account
+    # itself: sign in and ask. The caller's "role" must not have been honoured.
+    token = client.post(
+        "/api/auth/login", json={"email": "sneaky@example.com", "password": PASSWORD}
+    ).json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["role"] == "user"
 
 
 # --- Throttling and lockout ----------------------------------------------

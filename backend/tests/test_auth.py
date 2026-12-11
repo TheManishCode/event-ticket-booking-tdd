@@ -9,10 +9,17 @@ def test_register_creates_a_user_with_the_default_role(client: TestClient) -> No
     )
 
     assert response.status_code == 201
-    body = response.json()
-    assert body["email"] == "asha@example.com"
-    assert body["role"] == "user"
-    assert "id" in body
+    assert response.json() == {"status": "accepted"}
+
+    # The account is real: it signs in, and it is the normalised address with the
+    # default role. Read that from the account itself, not from the sign-up answer.
+    token = client.post(
+        "/api/auth/login",
+        json={"email": "asha@example.com", "password": "correct horse battery"},
+    ).json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["email"] == "asha@example.com"
+    assert me["role"] == "user"
 
 
 def test_registering_an_existing_address_looks_like_registering_a_new_one(
@@ -25,7 +32,7 @@ def test_registering_an_existing_address_looks_like_registering_a_new_one(
     response = client.post("/api/auth/register", json=payload)
 
     assert response.status_code == 201
-    assert response.json()["email"] == "asha@example.com"
+    assert response.json() == {"status": "accepted"}
 
 
 def test_register_rejects_a_password_shorter_than_fifteen_characters(client: TestClient) -> None:

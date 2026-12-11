@@ -87,7 +87,9 @@ async function request<T>(path: string, init: RequestInit = {}, allowRefresh = t
 
 export const api = {
   register: (email: string, password: string) =>
-    request<{ id: string; email: string; role: string }>('/api/auth/register', {
+    // The sign-up answer carries nothing about the account: the same two fields
+    // whether the address is new or already has an account here.
+    request<{ status: string }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),

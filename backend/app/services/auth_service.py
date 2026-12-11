@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.security import dummy_password_hash, hash_password, verify_password
+from app.core.shared_limits import register_address_window
 from app.models.user import User
 from app.repositories import user_repository
 from app.services import mail
@@ -13,8 +14,13 @@ from app.services import mail
 _INVALID_CREDENTIALS = ("INVALID_CREDENTIALS", "Email or password is incorrect.")
 
 
-def register(session: Session, *, email: str, password: str) -> User:
+def register(session: Session, *, email: str, password: str) -> None:
     """Sign up, whether or not the address is already known.
+
+    Returns nothing on purpose. The caller used to be handed the account record and
+    put it in the response, which told anyone who asked whether an address had an
+    account here, what role it had and whether its second factor was on. The only
+    thing the caller may say is that the request was accepted.
 
     A refusal for an address that exists is an oracle: it tells anyone who asks
     whether a given person has an account here. So this answers a known address
@@ -29,16 +35,27 @@ def register(session: Session, *, email: str, password: str) -> User:
         # this, the two paths differ by one password hash and a stopwatch tells an
         # attacker which addresses have accounts, which is the whole leak.
         hash_password(password)
-        _tell_the_owner_someone_tried(existing.email)
-        return existing
-    user = user_repository.create(session, email=email, password_hash=hash_password(password))
+        _tell_the_owner_someone_tried(session, existing.email)
+        return
+    user_repository.create(session, email=email, password_hash=hash_password(password))
     session.commit()
-    return user
 
 
-def _tell_the_owner_someone_tried(email: str) -> None:
-    """Say it to the person who owns the address, and to nobody else."""
+def _tell_the_owner_someone_tried(session: Session, email: str) -> None:
+    """Say it to the person who owns the address, and to nobody else.
+
+    Once an hour per address: a spray from many callers would otherwise fill the
+    owner's inbox, and the point of the message is that the owner hears, not that
+    they hear every time. This budget decides only whether to write; it never
+    changes the answer to the request, which is why it lives here and not on the
+    route.
+    """
     logging.getLogger("app.auth").info("register_existing_address")
+    try:
+        if register_address_window.hit(session, email):
+            return
+    except Exception:  # noqa: BLE001 - a notice that cannot be counted still goes out
+        pass
     mail.get_mailer().send(
         mail.OutboundMessage(
             to=email,

@@ -217,8 +217,11 @@ refresh_caller_window = SharedSlidingWindow(
     seconds=lambda: float(get_settings().auth_attempt_window_seconds),
     limit=lambda: 120,
 )
-# One address, five sign-ups an hour.
-register_address_window = SharedSlidingWindow("register:email", seconds=lambda: 3600.0, limit=lambda: 5)
+# One address, one notice an hour. This is not a request budget and it must never
+# become one: a per-address refusal is an oracle that says whether the address has
+# an account here. It gates the mail that tells the owner somebody tried, so a
+# spray from many callers cannot fill their inbox.
+register_address_window = SharedSlidingWindow("register:email", seconds=lambda: 3600.0, limit=lambda: 1)
 # One caller, thirty booking writes a minute, and thirty public calls a minute.
 booking_window = SharedSlidingWindow(
     "booking",
