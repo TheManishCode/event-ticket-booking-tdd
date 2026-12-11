@@ -11,12 +11,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
+from app.core.errors import AppError
 from app.core.security import require_admin
 from app.models.booking import Booking
 from app.models.user import User
 from app.schemas.admin import AdminBookingResponse
 from app.schemas.booking import BookingResponse
-from app.services import booking_service, reconciliation
+from app.services import booking_service, change_log, reconciliation, session_service
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -25,6 +26,16 @@ class AdminCancelRequest(BaseModel):
     """Why an administrator is cancelling someone else's booking."""
 
     reason: str = Field(min_length=3, max_length=500)
+
+
+class AdminRevokeSessionsRequest(BaseModel):
+    """Why an administrator is signing a customer out everywhere."""
+
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class RevokedSessionsResponse(BaseModel):
+    revoked: int
 
 
 class ReconcileResponse(BaseModel):
@@ -63,6 +74,38 @@ def cancel_someone_elses_booking(
 ) -> Booking:
     """Return a no-show's seat to the organiser, even after the doors have opened."""
     return booking_service.cancel_as_admin(session, actor=admin, booking_id=booking_id, reason=payload.reason)
+
+
+@router.post("/users/{user_id}/sessions/revoke", response_model=RevokedSessionsResponse)
+def revoke_a_users_sessions(
+    user_id: uuid.UUID,
+    payload: AdminRevokeSessionsRequest,
+    session: Session = Depends(get_session),
+    admin: User = Depends(require_admin),
+) -> RevokedSessionsResponse:
+    """Sign a customer out everywhere, and record that it was asked for.
+
+    The support case is an account someone else is in: the customer can reset
+    their own password, but if they cannot get in, the sessions are the only thing
+    that can be ended from outside. Every live session goes, including the one the
+    person using it holds, and the reason is written to the change log because
+    signing someone out of their own account has to be attributable to a person.
+    """
+    user = session.get(User, user_id)
+    if user is None:
+        raise AppError("USER_NOT_FOUND", "That account does not exist.", 404)
+    revoked = session_service.revoke_all_for_user(session, user_id=user_id)
+    change_log.record(
+        session,
+        actor=admin,
+        action="user_sessions_revoked",
+        target_type="user",
+        target_id=user_id,
+        reason=payload.reason,
+        revoked=revoked,
+    )
+    session.commit()
+    return RevokedSessionsResponse(revoked=revoked)
 
 
 @router.post("/events/{event_id}/reconcile", response_model=ReconcileResponse)
