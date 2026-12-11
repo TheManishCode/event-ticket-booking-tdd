@@ -147,7 +147,9 @@ def test_the_administrator_action_is_attributable(client: TestClient, db_session
         headers=admin,
     )
 
-    entries = db_session.query(ChangeLog).all()
+    # The action under test, not every row: creating the event is a logged
+    # administrator action of its own now, and this test is about the cancel.
+    entries = db_session.query(ChangeLog).filter(ChangeLog.action == "booking_cancelled_by_admin").all()
     assert len(entries) == 1
     entry = entries[0]
     assert entry.action == "booking_cancelled_by_admin"
@@ -194,7 +196,8 @@ def test_cancelling_the_same_booking_twice_returns_the_seats_once(
     assert second.json()["error"]["code"] == "ALREADY_CANCELLED"
     counts = assert_seats_add_up(db_session, uuid.UUID(event["id"]), context="a second admin cancel")
     assert counts["available"] == 10
-    assert db_session.query(ChangeLog).count() == 1
+    cancels = db_session.query(ChangeLog).filter(ChangeLog.action == "booking_cancelled_by_admin").count()
+    assert cancels == 1
 
 
 def test_an_administrator_repairs_a_count_that_a_cleanup_broke(

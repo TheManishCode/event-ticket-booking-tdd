@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+from app.core.db import get_session
 from app.main import create_app
 from app.models.event import Event
 from app.models.user import ROLE_ADMIN, ROLE_USER, User
@@ -107,13 +108,17 @@ def test_the_seed_creates_the_administrator_the_operator_asked_for(
     assert count(seed_into, Event) == 6
 
 
-def test_the_api_map_is_not_served_outside_development(as_environment, monkeypatch) -> None:
+def test_the_api_map_is_not_served_outside_development(as_environment, monkeypatch, db_session) -> None:
     as_environment("production")
     monkeypatch.setenv("JWT_SECRET", PRODUCTION_SECRET)
     monkeypatch.setenv("TICKET_LINK_KEY", "c2VlZC1rZXktZm9yLXRlc3RzLW9ubHktMzJieXRlcw")
     get_settings.cache_clear()
 
     app = create_app()
+    # A production process still has a database; /health now asks it a question,
+    # so this hands the app the test one rather than proving the map is hidden by
+    # breaking the dependency the app legitimately needs.
+    app.dependency_overrides[get_session] = lambda: db_session
     with TestClient(app) as production_client:
         for path in ("/docs", "/redoc", "/openapi.json"):
             assert production_client.get(path).status_code == 404, path

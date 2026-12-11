@@ -95,7 +95,9 @@ def test_health_is_the_health_handler_not_the_app_shell(spa_client: TestClient) 
     response = spa_client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    # The health handler's own answer, whatever it checks: the point of this test
+    # is that the catch-all did not answer with the app shell.
+    assert response.json()["status"] == "ok"
     assert "text/html" not in response.headers["content-type"]
 
 
