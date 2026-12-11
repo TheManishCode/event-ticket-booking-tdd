@@ -1,6 +1,7 @@
 """Password hashing, JWT issuing and the auth dependencies."""
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -16,6 +17,8 @@ from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.models.user import ROLE_ADMIN, User
+
+logger = logging.getLogger("app.security")
 
 TOKEN_TYPE_ACCESS = "access"
 TOKEN_TYPE_REFRESH = "refresh"
@@ -197,12 +200,19 @@ def require_admin(
     administrator can do.
     """
     if user.role != ROLE_ADMIN:
+        logger.warning("admin_denied reason=not_an_administrator user_id=%s", user.id)
         raise AppError("FORBIDDEN", "This action needs an administrator account.", 403)
     if user.mfa_enabled_at is None:
+        logger.warning("admin_denied reason=no_second_factor_enrolled user_id=%s", user.id)
         raise AppError(*_ADMIN_NEEDS_A_SECOND_FACTOR, 403)
     from app.services import session_service
 
     record = session_service.live(session, session_id)
     if record is None or record.mfa_verified_at is None:
+        logger.warning(
+            "admin_denied reason=session_did_not_pass_a_second_factor user_id=%s session_id=%s",
+            user.id,
+            session_id,
+        )
         raise AppError(*_ADMIN_NEEDS_A_SECOND_FACTOR, 403)
     return user

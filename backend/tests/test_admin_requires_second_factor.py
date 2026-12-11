@@ -4,6 +4,7 @@ The rule is structural: it is a check inside the admin dependency, not a flag a
 route has to remember to look at, so a new admin route cannot forget it.
 """
 
+import logging
 import uuid
 
 from fastapi.testclient import TestClient
@@ -117,3 +118,15 @@ def test_a_normal_user_is_still_told_it_needs_an_administrator(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_a_refused_admin_request_is_logged_with_its_reason(
+    client: TestClient, user_headers: dict, caplog
+) -> None:
+    """A 403 nobody can see is a door that was pushed and left no mark."""
+    with caplog.at_level(logging.WARNING, logger="app.security"):
+        response = client.get(ADMIN_ROUTE.format(event_id=uuid.uuid4()), headers=user_headers)
+
+    assert response.status_code == 403
+    assert "admin_denied" in caplog.text
+    assert "reason=not_an_administrator" in caplog.text

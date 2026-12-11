@@ -3,16 +3,20 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.build_info import read_build_stamp
 from app.core.config import get_settings
+from app.core.db import get_session
 from app.core.errors import (
     AppError,
     app_error_handler,
@@ -185,8 +189,27 @@ def create_app() -> FastAPI:
         app.include_router(holds.router)
 
     @app.get("/health", tags=["ops"])
-    def health() -> dict:
-        return {"status": "ok"}
+    def health(session: Annotated[Session, Depends(get_session)]):
+        """Say whether this process can actually serve, not just that it is running.
+
+        A liveness answer that never touches a dependency is worse than none: it
+        reports a healthy process while every request that needs the database is
+        failing, so a probe keeps the broken instance in rotation. This asks the
+        database a question it cannot answer from memory, and answers 503 naming
+        the dependency that failed when it cannot.
+
+        The check is one round trip with no query planner work, because a probe
+        that gets expensive under load turns into the outage it is meant to catch.
+        """
+        try:
+            session.execute(text("SELECT 1"))
+        except Exception as exc:  # noqa: BLE001 - any failure here means "cannot serve"
+            logger.warning("health_check_failed dependency=database error=%s", type(exc).__name__)
+            return JSONResponse(
+                status_code=503,
+                content={"status": "unavailable", "checks": {"database": "unavailable"}},
+            )
+        return {"status": "ok", "checks": {"database": "ok"}}
 
     @app.get("/version", tags=["ops"])
     def version() -> dict:
